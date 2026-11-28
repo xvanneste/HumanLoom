@@ -7,6 +7,7 @@ Un humain schéma 10 est un objet MESH ordinaire portant `Object.humanloom` (fa�
 entrées du modificateur « HL Human », jamais des clés de forme.
 """
 
+import hashlib
 from pathlib import Path
 import re
 
@@ -369,11 +370,41 @@ def build_facade():
             name=name, default=default, min=low, max=high, get=_getter(name), set=_setter(name), options={"ANIMATABLE"})
 
 
+def _asset_stamp():
+    status = NODES_PATH.stat()
+    return f"{status.st_size}:{status.st_mtime_ns}"
+
+
+def _graph_signature(group):
+    """Signature de la structure du graphe (noms, types, liens) : un groupe édité n'est plus partagé."""
+    digest = hashlib.sha1()
+    for node in sorted(group.nodes, key=lambda n: n.name):
+        digest.update(f"{node.name}|{node.bl_idname};".encode("utf-8"))
+    digest.update(str(len(group.links)).encode("utf-8"))
+    return digest.hexdigest()
+
+
+def shared_group():
+    """Groupe « HL Human » local, intact et issu du fichier d'assets courant, déjà présent dans le fichier (INT-006) : réutilisé au lieu d'en charger une copie de 7 000 nœuds par humain. Les valeurs sont sur les modificateurs : les corps restent indépendants ; pour éditer le graphe d'un seul corps, le rendre unique (copie de son groupe)."""
+    stamp = _asset_stamp()
+    for group in bpy.data.node_groups:
+        if (group.library is None and group.get("hl_asset_stamp") == stamp and (group.name == GROUP_NAME or group.name.startswith(GROUP_NAME + "."))
+                and _compatible(group) and group.get("hl_signature") == _graph_signature(group)):
+            return group
+    return None
+
+
 def load_nodes():
+    group = shared_group()
     with bpy.data.libraries.load(str(NODES_PATH), link=False) as (_, target):
-        target.node_groups = [GROUP_NAME]
+        if group is None:
+            target.node_groups = [GROUP_NAME]
         target.meshes = [MESH_NAME]
-    group, mesh = target.node_groups[0], target.meshes[0]
+    mesh = target.meshes[0]
+    if group is None:
+        group = target.node_groups[0]
+        group["hl_asset_stamp"] = _asset_stamp()
+        group["hl_signature"] = _graph_signature(group)
     return group, mesh
 
 

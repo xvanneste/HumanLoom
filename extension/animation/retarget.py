@@ -277,6 +277,34 @@ def _finite_in(value, low, high, label):
         raise ValueError(f"{label} doit être un nombre fini compris entre {low} et {high}.")
 
 
+UPRIGHT_BONES = ("head", "neck.02", "neck.01", "spine.05", "spine.04", "spine.03", "spine.02", "spine.01", "spine")
+FRAME_TOLERANCE_DEG = 35.0  # écart admis entre les axes verticaux (bassin -> haut du tronc) des deux repos ; au-delà les référentiels diffèrent (axe vertical, importation FBX/glTF tournée)
+
+
+def check_frames(source, target, mapping):
+    """Référentiels (ANI-028) : les os de repos doivent être orthonormés directs (ni échelle, ni cisaillement, ni miroir) et l'axe vertical du tronc doit être le même dans les deux espaces d'armature ; sinon le retargeting serait silencieusement faux."""
+    for label, rig in (("source", source), ("cible", target)):
+        basis = rig.rest[:, :3, :3]
+        gram = np.einsum("nij,nkj->nik", basis, basis)
+        if not np.allclose(gram, np.eye(3), atol=1e-3):
+            raise ValueError(f"Le repos du squelette {label} contient une échelle ou un cisaillement d'os : non pris en charge (appliquez les échelles avant).")
+        if (np.linalg.det(basis) < 0).any():
+            raise ValueError(f"Le repos du squelette {label} contient une symétrie (échelle négative) : non pris en charge.")
+    if "pelvis" not in mapping:
+        return
+    top = next((name for name in UPRIGHT_BONES if name in mapping and name in target.index and mapping[name] in source.index), None)
+    if top is None:
+        return
+    d_target = target.rest[target.index[top], :3, 3] - target.rest[target.index["pelvis"], :3, 3]
+    d_source = source.rest[source.index[mapping[top]], :3, 3] - source.rest[source.index[mapping["pelvis"]], :3, 3]
+    if np.linalg.norm(d_target) < 1e-9 or np.linalg.norm(d_source) < 1e-9:
+        return
+    cosine = float(np.clip(d_target @ d_source / (np.linalg.norm(d_target) * np.linalg.norm(d_source)), -1.0, 1.0))
+    angle = float(np.degrees(np.arccos(cosine)))
+    if angle > FRAME_TOLERANCE_DEG:
+        raise ValueError(f"Les référentiels diffèrent : l'axe vertical du tronc source est tourné de {angle:.0f}° par rapport à la cible (axes d'importation ?). Corrigez l'orientation de l'armature source avant le retargeting.")
+
+
 def validate_inputs(source, target, mapping, motion, options):
     """Refuse les entrées dégénérées AVANT tout calcul (ANI-007) : erreurs explicites, aucune mutation."""
     if not mapping:
@@ -307,6 +335,7 @@ def validate_inputs(source, target, mapping, motion, options):
     _finite_in(options.neck_twist, 0.0, 1.0, "La part de torsion du cou")
     _finite_in(options.tibial_rotation, 0.0, 20.0, "La rotation tibiale")
     _finite_in(options.limb_blend, 0.0, 1.0, "Le mélange des membres")
+    check_frames(source, target, mapping)
     if "pelvis" in mapping and options.translation_scale is None:
         if abs(source.rest[source.index[mapping["pelvis"]], 2, 3]) < 1e-6 or abs(target.rest[target.index["pelvis"], 2, 3]) < 1e-6:
             raise ValueError("La hauteur du bassin est nulle : l'échelle automatique est impossible, fournissez l'échelle de translation.")

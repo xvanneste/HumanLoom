@@ -15,6 +15,9 @@ def check(label, condition, detail=""):
         FAILURES.append(label)
 
 
+if not (ROOT / "README.md").is_file():  # clone isolé de tools/run_tests.py : ni README ni docs, la vérification ne s'applique qu'au dépôt
+    print("NON_APPLICABLE : README.md absent (clone isolé) ; à lancer depuis le dépôt : python tools/check_docs_consistency.py")
+    sys.exit(0)
 readme = (ROOT / "README.md").read_text(encoding="utf-8")
 manifest = (ROOT / "extension" / "blender_manifest.toml").read_text(encoding="utf-8")
 version = re.search(r'^version\s*=\s*"([^"]+)"', manifest, re.M).group(1)

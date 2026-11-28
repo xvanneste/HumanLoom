@@ -172,35 +172,39 @@ dmin = visible_distance.min(1)
 print("RIG visibilité : sommets sans os visible", int(fallback.sum()))
 edges = np.array([e.vertices[:] for e in mesh.edges])
 N = len(P)
-neighbours = [[] for _ in range(N)]
-for a, b in edges:
-    neighbours[a].append(b)
-    neighbours[b].append(a)
-width = max(len(n) for n in neighbours)
-nbr = np.zeros((N, width), dtype=np.int64)
-mask = np.zeros((N, width), dtype=np.float32)
-for v, n in enumerate(neighbours):
-    nbr[v, :len(n)] = n
-    mask[v, :len(n)] = 1.0
-degree = mask.sum(1)
-h = (HEAT / (dmin + 0.004) ** 2).astype(np.float32)
-indicator = np.zeros((N, len(deformers)), dtype=np.float32)
-indicator[np.arange(N), nearest] = 1.0
-W = indicator.copy()
-for _ in range(ITERATIONS):
-    summed = (W[nbr] * mask[..., None]).sum(1)
-    W = (summed + h[:, None] * indicator) / (degree + h)[:, None]
-W /= W.sum(1, keepdims=True)
-SMOOTH = int(os.environ.get("HL_RIG_SMOOTH", 0))
-for _ in range(SMOOTH):  # lissage final : adoucit les passages brusques entre os voisins (évite les arêtes très étirées au pli)
-    mean = (W[nbr] * mask[..., None]).sum(1) / degree[:, None]
-    W = 0.5 * W + 0.5 * mean
-W /= W.sum(1, keepdims=True)
+W = None
+if METHOD != "blender":  # diffusion maison : seulement pour la méthode « heat » (ANI-029) ; la méthode « blender » remplace de toute façon ces poids par ceux de Blender
+    neighbours = [[] for _ in range(N)]
+    for a, b in edges:
+        neighbours[a].append(b)
+        neighbours[b].append(a)
+    width = max(len(n) for n in neighbours)
+    nbr = np.zeros((N, width), dtype=np.int64)
+    mask = np.zeros((N, width), dtype=np.float32)
+    for v, n in enumerate(neighbours):
+        nbr[v, :len(n)] = n
+        mask[v, :len(n)] = 1.0
+    degree = mask.sum(1)
+    h = (HEAT / (dmin + 0.004) ** 2).astype(np.float32)
+    indicator = np.zeros((N, len(deformers)), dtype=np.float32)
+    indicator[np.arange(N), nearest] = 1.0
+    W = indicator.copy()
+    for _ in range(ITERATIONS):
+        summed = (W[nbr] * mask[..., None]).sum(1)
+        W = (summed + h[:, None] * indicator) / (degree + h)[:, None]
+    W /= W.sum(1, keepdims=True)
+    SMOOTH = int(os.environ.get("HL_RIG_SMOOTH", 0))
+    for _ in range(SMOOTH):  # lissage final : adoucit les passages brusques entre os voisins (évite les arêtes très étirées au pli)
+        mean = (W[nbr] * mask[..., None]).sum(1) / degree[:, None]
+        W = 0.5 * W + 0.5 * mean
+    W /= W.sum(1, keepdims=True)
+
 
 index = index_of = {n: i for i, n in enumerate(names)}
 full = np.zeros((N, len(names)), dtype=np.float32)
-for column, bone in enumerate(deformers):
-    full[:, bone] = W[:, column]
+if W is not None:
+    for column, bone in enumerate(deformers):
+        full[:, bone] = W[:, column]
 if METHOD == "blender":
     # Poids par la liaison automatique de Blender (diffusion de chaleur) sur NOTRE maillage et NOS os, os twist exclus (répartis ensuite par rampe) :
     # c'est la mesure de référence de la qualité (cf. rapport A2 : les critères 0 face retournée / étirement 2,0 ne sont atteints par aucune méthode à 90°).

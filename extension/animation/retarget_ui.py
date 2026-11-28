@@ -5,6 +5,7 @@ Prérequis : un rig installé (rig_ui), une armature source choisie et un mappin
 depuis la bibliothèque de l'utilisateur (jamais écrite), convertie par `retarget`, puis l'action convertie est écrite pour NOS os. Aucune lecture de .blend à l'enregistrement.
 """
 from concurrent.futures import CancelledError
+import textwrap
 import threading
 import time
 
@@ -214,6 +215,15 @@ def _thumbnail_job(directory, blender, library_blend, source_name, entries, resu
         result["value"] = {"produced": [], "errors": [{"message": str(error)}]}
 
 
+SOURCE_REQUIRED = ("Armature source requise : la bibliothèque conserve les actions mais PAS le squelette d'origine. Importez le fichier source (Fichier > Importer), "
+                   "puis choisissez son armature dans « Correspondance » ; sa pose de repos doit être identique à celle de l'animation.")
+
+
+def source_requirement_message(wm):
+    """Texte affiché au point de blocage quand aucune armature source n'est choisie (ANI-006), sinon None."""
+    return SOURCE_REQUIRED if getattr(wm, "hl_map_source", None) is None else None
+
+
 class HUMANLOOM_OT_animation_thumbnails(bpy.types.Operator):
     bl_idname = "humanloom.animation_thumbnails"
     bl_label = "Générer les vignettes de la page"
@@ -302,6 +312,12 @@ class HUMANLOOM_PT_animation_apply(bpy.types.Panel):
             layout.label(text="Installez d'abord le squelette du corps.", icon="INFO")
         entry, _action = _selected_entry(context)
         layout.label(text=f"Animation : {entry['name']}" if entry else "Aucune animation sélectionnée", icon="ACTION")
+        required = source_requirement_message(wm)
+        if required:
+            box = layout.box()
+            box.alert = True
+            for line in textwrap.wrap(required, 52):
+                box.label(text=line)
         column = layout.column(align=True)
         column.prop(wm, "hl_ret_pose", text="Pose")
         column.prop(wm, "hl_ret_euler_order", text="Ordre Euler source")

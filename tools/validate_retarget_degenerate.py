@@ -111,6 +111,30 @@ attempt("ANI-007 segment nul (bras replie sur le thorax)", lambda: run(source=fo
 base = run()
 for speed in (0.0, -2.0, float("nan")):
     attempt(f"ANI-007 vitesse {speed}", lambda speed=speed: rt.trim_and_speed(base, speed=speed))
+# ANI-028 : référentiels
+def rotated(rig, matrix3):
+    out = rt.Rig(list(rig.names), list(rig.parents), rig.rest.copy())
+    for i in range(len(out.names)):
+        out.rest[i][:3, :3] = matrix3 @ out.rest[i][:3, :3]
+        out.rest[i][:3, 3] = matrix3 @ out.rest[i][:3, 3]
+    return out
+
+
+y_up = np.array([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]])  # rotation de 90 degres autour de X : axe vertical Y
+attempt("ANI-028 source importee avec un axe vertical different (Y haut)", lambda: run(source=rotated(chain(), y_up)))
+mirrored = chain()
+mirrored.rest[1][:3, :3] = mirrored.rest[1][:3, :3] @ np.diag([-1.0, 1.0, 1.0])
+attempt("ANI-028 os de repos avec echelle negative (miroir)", lambda: run(source=mirrored))
+sheared = chain()
+sheared.rest[1][:3, :3] = sheared.rest[1][:3, :3] @ np.array([[1.0, 0.4, 0], [0, 1.0, 0], [0, 0, 1.0]])
+attempt("ANI-028 os de repos cisailles", lambda: run(source=sheared))
+base_result = run()
+cm = chain(scale=100.0)
+cm_motion = motion()
+cm_motion.loc *= 100.0
+scaled_result = run(source=cm, mo=cm_motion)
+check("ANI-028 invariance a l'unite de la source (metres/centimetres) : memes rotations", float(np.abs(scaled_result.quat - base_result.quat).max()) < 1e-9, f"{float(np.abs(scaled_result.quat - base_result.quat).max()):.1e}")
+check("ANI-028 invariance a l'unite de la source : memes translations", float(np.abs(scaled_result.loc - base_result.loc).max()) < 1e-9, f"{float(np.abs(scaled_result.loc - base_result.loc).max()):.1e}")
 # aucune mutation partielle
 source, mo = chain(), motion()
 snapshot = (copy.deepcopy(source.rest), mo.loc.copy(), mo.quat.copy())
