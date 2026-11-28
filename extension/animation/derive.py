@@ -79,7 +79,7 @@ def resample(quat, frames):
 
 def layer(base, overlay, groups, mode="etiree", hold_frame=0, feather=8):
     """Clip dérivé : os des `groups` pris sur `overlay`, tout le reste sur `base`. `mode` : « etiree » (la superposition jouée sur la durée de la base) ou « figee » (image `hold_frame` tenue). Les os du groupe qui
-    ne sont pas des extrémités reçoivent un fondu de `feather` images au début et à la fin SEULEMENT si la base n'est pas une boucle ; ici la superposition est constante ou étirée : pas de fondu temporel.
+    ne sont pas des extrémités reçoivent un fondu de `feather` images au début et à la fin SEULEMENT si la base n'est pas une boucle ; ici la superposition est constante ou étirée : pas de fondu temporel, donc `feather` est ACCEPTÉ mais NON UTILISÉ (conservé pour la compatibilité des appels ; INT-005).
     Retourne (quat, loc) du clip dérivé. Les os absents de la superposition restent ceux de la base."""
     names = base["names"]
     quat = base["quat"].copy()

@@ -1073,6 +1073,44 @@ def _replace(context, spec, members, prepared, positions, yaws, old_bodies, resu
     return value
 
 
+MEASURED_MEMORY_MB_PER_PERSON = 83.0  # mesure du 28 nov. 2026 (`tools/measure_crowd.py --n 100`, une machine, sans vêtements) : 8 267 Mo pour 100 personnages ; 13 078 Mo après niveaux de détail
+MEASURED_SECONDS_PER_PERSON = 3.6
+
+
+def estimate_resources(count):
+    """Estimation de ressources AVANT la génération (ANI-022) : valeurs extrapolées linéairement de UNE mesure à 100 personnages, donc indicatives."""
+    return {"memoire_mo": MEASURED_MEMORY_MB_PER_PERSON * count, "duree_s": MEASURED_SECONDS_PER_PERSON * count}
+
+
+def available_memory_mb():
+    """Mémoire physique libre en Mo (Windows) ou None si inconnue."""
+    try:
+        import ctypes
+
+        class Status(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong), ("avail", ctypes.c_ulonglong), ("pt", ctypes.c_ulonglong), ("pa", ctypes.c_ulonglong), ("vt", ctypes.c_ulonglong), ("va", ctypes.c_ulonglong), ("ve", ctypes.c_ulonglong)]
+
+        status = Status()
+        status.length = ctypes.sizeof(Status)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return None
+        return status.avail / 2 ** 20
+    except (AttributeError, OSError):
+        return None
+
+
+def preflight(spec):
+    """Refuse AVANT toute création une foule dont la mémoire estimée dépasse 90 % de la mémoire libre ; l'utilisateur peut passer outre avec `spec["ignore_preflight"] = True`. Retourne l'estimation."""
+    count = spec.get("count") if isinstance(spec, dict) else None
+    if not isinstance(count, Integral) or isinstance(count, bool) or count < 1:
+        return None
+    estimate = estimate_resources(int(count))
+    free = available_memory_mb()
+    if free is not None and estimate["memoire_mo"] > 0.9 * free and not spec.get("ignore_preflight"):
+        raise ValueError(f"Mémoire insuffisante estimée pour {count} personnages : environ {estimate['memoire_mo'] / 1024:.1f} Go nécessaires (mesure d'une machine, indicative), {free / 1024:.1f} Go libres. Réduisez l'effectif ou fermez des applications.")
+    return estimate
+
+
 def generate(context, spec, replace=False):
     """Crée la foule FIGÉE : tire, place, anime et enregistre (scène + objets). Refuse si une foule existe déjà et `replace` est faux. Retourne le résumé."""
     _check_build_context(context)
@@ -1084,6 +1122,7 @@ def generate(context, spec, replace=False):
         # que leurs vitesses (m/s) dans une scène à 30 ou 60 i/s. `fps_scene` à faux conserve le `fps` du spec (cadence de simulation imposée).
         spec = dict(spec, fps=scene.render.fps / scene.render.fps_base)
     _validate_spec(spec)
+    preflight(spec)
     members = plan(spec, sample_members(spec))
     if spec["rig"]:
         for member in members:
@@ -1192,14 +1231,14 @@ def lod_of(body):
 
 def apply_lod(body, level):
     """Niveau de détail du personnage. 0 complet ; 1 subdivision coupée + dents masquées ; 2 cage figée (sans nœuds géométriques) ; 3 cage décimée. Le passage à 2 ou 3 est destructif pour les
-    contrôles du corps : `restore_lod` régénère le personnage depuis ses tirages enregistrés."""
+    contrôles du corps : pour revenir à un niveau plus détaillé, utilisez « Régénérer ce personnage » (`regenerate_member`) : il n'existe pas de fonction `restore_lod`."""
     if level not in LOD_LEVELS:
         raise ValueError("Niveau de détail inconnu : %r" % (level,))
     current = lod_of(body)
     if level == current:
         return level
     if level < current:
-        raise ValueError("Revenir à un niveau plus détaillé : utiliser restore_lod (régénération).")
+        raise ValueError("Revenir à un niveau plus détaillé : utiliser « Régénérer ce personnage » (régénération).")
     surface = body.modifiers.get("Human Modeling · Surface")
     if level >= 1:
         if surface is not None:

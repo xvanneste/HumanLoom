@@ -61,3 +61,15 @@ La simulation tourne à la cadence de la scène (`scene.render.fps / fps_base`, 
 - Les trajectoires ne tiennent pas compte de décors (pas de collision avec des obstacles, seulement entre personnages).
 - Évitement simple (pas de planification globale) : les flux très denses (plus de 2 personnes par mètre de largeur) descendent à 0,33 m de distance minimale.
 - L'extension n'est pas testée au-delà de 150 personnages ; la mémoire à ce niveau (12,7 Go) suppose une machine de 32 Go ou plus.
+
+## Mesure réelle à 100 personnages (28 nov. 2026, `tools/measure_crowd.py --n 100 --frames 120`, une seule machine, processus Blender neuf, sans vêtements)
+
+| Grandeur | Valeur mesurée |
+| --- | --- |
+| Génération | 361 s au total, 3,6 s par personnage |
+| Mémoire du processus | 199 Mo avant, 8 267 Mo après génération, 13 078 Mo après niveaux de détail |
+| Taille du .blend | 45,3 Mo |
+| Triangles évalués | 8 468 000 sans niveau de détail, 2 116 000 avec |
+| Évaluation par image | 636,5 ms sans niveau de détail, 167,7 ms avec (niveaux : 62 au niveau 1, 38 au niveau 2) |
+
+Lecture honnête : cela ne tient pas le temps réel (167,7 ms par image, soit environ 6 images par seconde) et la mémoire dépasse 8 Go pour 100 personnages ; la génération est synchrone (3,6 s par personnage). Mesures d'une seule exécution, sans répétition ni écart-type ; le culling hors caméra et la cuisson automatique des proches ne sont pas inclus dans cette mesure. Fichier brut : `G:/hl_work/crowd/mesure_100.json` (non versionné).
