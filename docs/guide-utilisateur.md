@@ -1,5 +1,7 @@
 # HumanLoom — guide de démarrage (animation)
 
+> **Version 1.0.0-beta (à tester)** : voir `NOTES_DE_VERSION_1.0.0-beta.md` (nouveautés, migration depuis 0.16.0, limites connues). Nouveaux réglages inactifs par défaut : *Angle de port du coude* (panneau Retargeting), choix de *Dentition* (panneau Squelette), `crowd.bake_near` (cuisson du tissu des proches, explicite).
+
 Ce guide couvre, dans l'ordre : installer l'extension, créer un humain, poser le squelette, choisir et appairer une armature source, parcourir la galerie, appliquer une animation. HumanLoom est une extension **Blender 5.2** ; il ne fournit **aucune animation** : vous utilisez les vôtres (voir `animations-import.md` pour les obtenir et les importer, et l'avertissement de licence).
 
 ## 1. Installer

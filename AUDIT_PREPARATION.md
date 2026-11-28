@@ -1,6 +1,6 @@
 # Dossier de préparation de l'audit indépendant (HumanLoom 1.0 bêta)
 
-Ce document est écrit pour un auditeur externe. Il décrit ce qui existe, comment tout rejouer, et **liste sans l'embellir** ce qui est partiel, non mesuré ou jamais testé. Aucun résultat n'a été retouché pour « passer » : un critère modifié est signalé avec sa raison. État : **brouillon en cours de construction** (les rubriques marquées « À COMPLÉTER » dépendent des derniers lots). Les chiffres datés viennent de `SUIVI_REPRISE.md` et des journaux de `tools/run_tests.py`.
+Ce document est écrit pour un auditeur externe. Il décrit ce qui existe, comment tout rejouer, et **liste sans l'embellir** ce qui est partiel, non mesuré ou jamais testé. Aucun résultat n'a été retouché pour « passer » : un critère modifié est signalé avec sa raison. État : **dossier de la version `1.0.0-beta` (28 nov. 2026).** Les chiffres datés viennent de `SUIVI_REPRISE.md` et des journaux de `tools/run_tests.py`.
 
 ## 1. Périmètre
 
@@ -23,7 +23,7 @@ python tools/build_pipeline.py --check
 ```
 
 - La suite lance chaque `validate_*` / `check_*` dans un Blender 5.2 headless isolé (clone du dépôt) ; `validate_groom_collision29` est **ignoré** (travail en cours de l'utilisateur). Les tests chronométrés (p. ex. `validate_garments` G5) dépendent de la charge de la machine. Les tests d'animation nécessitent une bibliothèque d'animations de l'utilisateur (non fournie).
-- Dernier résultat complet connu : 102/104 requis OK (copie figée, 28 nov. 2026), les deux écarts étant expliqués dans `SUIVI_REPRISE.md` (README absent du clone isolé ; test groom ignoré). **À COMPLÉTER** : résultat de la suite finale de la 1.0 bêta.
+- Dernier résultat complet (28 nov. 2026, version `1.0.0-beta`, worktree `integration/beta`, sorties sur `G:/hl_work/suite/final`) : **113/114 requis OK** ; non requis : `validate_groom_collision29` IGNORÉ (travail en cours de l'utilisateur), `validate_controls`, `validate_presets`, `validate_surface_fix` OBSOLÈTES. `python tools/validate_install.py <dossier>` : PASS (archive de 21 730 736 octets, construite hors dépôt). Les tests chronométrés dépendent de la charge de la machine ; chaque test est rejouable seul (`--filter`).
 
 ## 4. Méthode de preuve
 
@@ -44,7 +44,11 @@ Chaque correction de l'audit (registre `_audit/11_REGISTRE_DES_CONSTATS.csv`, 68
 | Données de scène | Un seul groupe de nœuds « HL Human » partagé par tous les corps d'un fichier (RAM et taille non mesurées). | INT-006 |
 | Construction des assets | Pas d'orchestrateur de reconstruction ; `build_human_rig.py --check` diffère des poids livrés ; ordre des étapes « à confirmer » ; seules les empreintes des sorties sont vérifiées. | INT-007, `tools/build_pipeline.py` |
 | Constats partiels | GRM-012 (domaine physique), GRM-016 (schémas JSON de scène, datablocks partagés), ANI-023 (aperçus de retargeting), ANI-028, SCI-009 (aucun candidat brut pour la preuve numérique), INT-005 (guide, notes de version). | `SUIVI_REPRISE.md` |
-| Constats ouverts | ANI-022 (échelle de la foule), ANI-026 (tests oracle d'animation), GRM-015 (coûts des robes/accessoires), SCI-008 (solveur de mensurations) : **À COMPLÉTER**. | registre |
+| Foule (mesures) | 100 personnages : 361 s de génération, 8,3 à 13,1 Go, 167,7 ms/image avec LOD (≈ 6 i/s, pas de temps réel) ; élimination hors caméra : −8 % seulement (670,6 → 616,5 ms), cause non élucidée ; une exécution par mesure, une machine. | `docs/foule.md` |
+| Tissu en foule | Cuisson automatique des proches (`bake_near`) fonctionnelle mais NON validée visuellement : jupe d'un personnage en marche froissée en paquet (planche `foule_robes_tissu_cuit_36`) ; robes sans tissu rigides et gonflées. Mesure de robes à 100 non tentée. | `docs/foule.md` |
+| Cinématique | Valgus du coude : option de pose (13°), inactive, décroissance avec la flexion non vérifiée ; PAS de squelette v4 (le repos suit le maillage). Rétroversion du bassin : bloquée (aucune loi publiée vérifiée). Rotation du cou et tibiale : inactives (mesures sans gain net/ non validées à l'œil). | `CONCEPTION_RIG_CORRECTIFS.md` §15, §19 |
+| Coûts de pose des pièces | GRM-015 profilé, non optimisé : t-shirt 0,20 s, jean 0,24 s, robe longue 0,53 s, sac à main 0,58 s, parapluie 2,3 s, autres ≤ 0,3 s (une machine, une exécution) ; les gains annoncés par le constat (cache NPZ, KDTree, FK sans depsgraph) ne sont pas réalisés. | `SUIVI_REPRISE.md` |
+| Constats ouverts | ANI-022 (génération modale/annulable, hash spatial, benchmarks p50/p95 non faits ; pré-vol mémoire fait), ANI-026 (pas de banc oracle d'animation dédié), SCI-008 (solveur de mensurations : non profilé, banc à repères manuels indisponible pour le corps natif). | registre |
 
 ## 6. Ce qui n'a jamais été testé
 
@@ -65,7 +69,16 @@ Chaque correction de l'audit (registre `_audit/11_REGISTRE_DES_CONSTATS.csv`, 68
 
 - `extension/data/human_nodes.blend` (groupe + maillage + couches de forme), `human_eyes.blend`, `human_rig_*.npz`, `human_jaw_weights.npz`, `human_sockets.json` : générés par les scripts `tools/build_*` (voir `tools/build_manifest.json` pour les empreintes) ; géométrie de base d'origine : `extension/CREDITS.md`.
 - Références : `physique-references.json`, `dental_reference.json`, `face_reference.json` (sources citées dans chaque fichier).
-- **À COMPLÉTER** : tableau final des empreintes SHA-256 et de la version à l'issue du lot H.
+Version du manifeste : `1.0.0-beta`. Empreintes SHA-256 (16 premiers caractères ; complètes dans `tools/build_manifest.json`, vérifiables par `python tools/build_pipeline.py --check`) :
+
+| Asset | SHA-256 |
+| --- | --- |
+| `extension/data/human_eyes.blend` | `325dab1a240042f6…` |
+| `extension/data/human_jaw_weights.npz` | `db7d5d57e968a4b2…` |
+| `extension/data/human_nodes.blend` | `af2cc99cdeb79b78…` |
+| `extension/data/human_rig_anchors.json` | `cdc199d28ae2f8c5…` |
+| `extension/data/human_rig_weights.npz` | `0233628493c03b18…` |
+| `extension/data/human_sockets.json` | `216ac2016ab29601…` |
 
 ## 9. Journaux et traçabilité
 

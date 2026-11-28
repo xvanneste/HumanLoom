@@ -644,3 +644,11 @@ Résultat chantier épaule I (28 nov. 2026) : os d'aisselle (I-a) et maillage de
 - Fichiers : extension/crowd.py (bake_near), tools/measure_crowd_cull.py, tools/validate_crowd_bake_near.py (8 criteres OK), tools/proto_crowd_robes_planche.py (proto), docs/foule.md.
 - Culling mesure a 100 : -8 % seulement (670,6 -> 616,5 ms) ; cause non elucidee. Cuisson auto des proches : fonction + test, jamais par defaut. Planches de robes en foule relues : SANS tissu rigide/gonfle ; AVEC tissu : jupe d'un personnage en marche froissee en paquet = defaut ; non valide.
 - Non fait : mesure de robes a 100 (coût/temps prohibitif : ~50 ms x 100 robes x 60 images en cuisson, non tentee).
+
+## 28 nov. 2026 (point 7 : GRM-015, SCI-008)
+- GRM-015 PROFILE, NON OPTIMISE : t_shirt 0,20 s, jean 0,24 s, robe_longue 0,53 s (dont 0,25 s propres a _add_dress, 1104 argmin), accessoires : sac a main 0,58 s, sac de courses 0,52 s, telephone 0,27 s, parapluies 2,3 s, sac a dos/lunettes 0,06 s (cProfile / perf_counter, une machine, une execution). Couts uniques a l'ajout, pas par image : optimisation non justifiee par ces mesures ; les gains (cache NPZ, KDTree, FK sans depsgraph) restent a faire si necessaire.
+- SCI-008 NON TRAITE : le constat exige un profilage ; le banc (anatomy.fit) demande des reperes manuels non disponibles pour un corps natif cree par script ; a ouvrir.
+
+## 28 nov. 2026 (lot H, 1.0.0-beta ; worktree integration/beta)
+- Manifeste 1.0.0-beta, README, NOTES_DE_VERSION_1.0.0-beta.md (nouveautes, migration, limites), guide (encart), AUDIT_PREPARATION.md complete (empreintes, resultats). Suite complete : 113/114 requis OK (groom_collision29 ignore). validate_install : PASS, archive 21 730 736 octets (G:/hl_work/install/build, hors depot). Rien n'est installe dans la session Blender de l'utilisateur.
+- Non realise malgre la consigne : retroversion du bassin (bloque), squelette v4 (non necessaire pour le valgus, voir §19), validation visuelle utilisateur (veste/coude, tissu), SCI-008, ANI-026 (banc oracle), mouthRoll, UI interactive/Undo/Echap modal jamais testes.

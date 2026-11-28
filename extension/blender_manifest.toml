@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "human_modeling"
-version = "0.16.0"
+version = "1.0.0-beta"
 name = "HumanLoom"
 tagline = "Create editable humans with native hair and body grooming"
 maintainer = "BlenderDev"

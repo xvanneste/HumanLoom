@@ -1,6 +1,6 @@
 # HumanLoom - Générateur humain pour Blender 5.2
 
-Générateur humain en développement : modélisation du corps et du visage, morphologies et âges, groom natif Blender. Cette branche fournit **HumanLoom 0.16.0**, schéma de formes **9** (ancien moteur ; le corps natif est au schéma 10), avec squelette natif, retargeting d'animations, visage, vêtements, accessoires, foule et tissu (voir la section « État de la branche »), avec cheveux et pilosité intégrés à l'interface. Cible exclusive : **Blender 5.2**. L'identifiant d'extension `human_modeling` est conservé pour permettre la mise à jour des installations et des scènes existantes.
+Générateur humain en développement : modélisation du corps et du visage, morphologies et âges, groom natif Blender. Cette branche fournit **HumanLoom 1.0.0-beta** (version à tester ; notes : `NOTES_DE_VERSION_1.0.0-beta.md`), corps natif au schéma **10** (l'ancien moteur, schéma 9, n'est plus créable), avec squelette natif, retargeting d'animations, visage, vêtements, accessoires, foule et tissu (voir la section « État de la branche »), avec cheveux et pilosité intégrés à l'interface. Cible exclusive : **Blender 5.2**. L'identifiant d'extension `human_modeling` est conservé pour permettre la mise à jour des installations et des scènes existantes.
 
 ## État de la branche codex/natif (28 nov. 2026)
 
