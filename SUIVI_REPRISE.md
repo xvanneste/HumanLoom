@@ -639,3 +639,8 @@ Résultat chantier épaule I (28 nov. 2026) : os d'aisselle (I-a) et maillage de
 
 ## 28 nov. 2026 (point 5, cinematique ; worktree integration/beta)
 - Valgus du coude : option de pose `Options.carrying_angle` (retarget.apply_carrying_angle), case UI « Angle de port du coude » (inactive), test tools/validate_carrying_angle.py (8 criteres), planche relue ; PAS de squelette v4 (raison dans CONCEPTION_RIG_CORRECTIFS.md §19 : le repos suit le maillage). Retroversion du bassin : BLOQUE (aucune loi publiee verifiee). Cou/tibia : defauts inchanges (pas de nouvelle preuve visuelle).
+
+## 28 nov. 2026 (point 6, worktree integration/beta)
+- Fichiers : extension/crowd.py (bake_near), tools/measure_crowd_cull.py, tools/validate_crowd_bake_near.py (8 criteres OK), tools/proto_crowd_robes_planche.py (proto), docs/foule.md.
+- Culling mesure a 100 : -8 % seulement (670,6 -> 616,5 ms) ; cause non elucidee. Cuisson auto des proches : fonction + test, jamais par defaut. Planches de robes en foule relues : SANS tissu rigide/gonfle ; AVEC tissu : jupe d'un personnage en marche froissee en paquet = defaut ; non valide.
+- Non fait : mesure de robes a 100 (coût/temps prohibitif : ~50 ms x 100 robes x 60 images en cuisson, non tentee).

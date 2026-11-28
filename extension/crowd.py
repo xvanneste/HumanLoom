@@ -1296,6 +1296,40 @@ def auto_lod(scene, camera=None):
     return out
 
 
+def bake_near(scene, camera=None, distance_m=8.0, frame_start=None, frame_end=None):
+    """Cuisson AUTOMATIQUE du tissu des personnages PROCHES de la caméra (point 6 de la v1.0) : pour chaque personnage à moins de `distance_m` de la caméra (à la première image de la plage) dont une robe/jupe épinglée est simulable, active le tissu natif puis cuit son cache emballé ;
+    les lointains ne simulent pas (leur robe suit l'armature). Coût mesuré : 41 à 62 ms par robe et par image en direct, plus la durée de cuisson. Retourne {identifiant: [noms de pièces cuites]} ; un personnage qui échoue est consigné dans `erreurs` du résultat sous la clé -1 sans arrêter les autres."""
+    from . import cloth_sim, garments
+    camera = camera or scene.camera
+    if camera is None:
+        raise ValueError("Aucune caméra : indiquez la caméra de la scène.")
+    start = scene.frame_start if frame_start is None else int(frame_start)
+    end = scene.frame_end if frame_end is None else int(frame_end)
+    if end <= start:
+        raise ValueError("Plage d'images invalide pour la cuisson.")
+    scene.frame_set(start)
+    baked, errors = {}, []
+    for body in members_of(scene):
+        if (body.matrix_world.translation - camera.matrix_world.translation).length >= distance_m:
+            continue
+        done = []
+        for piece in garments.garments_of(body):
+            if "Epinglage" not in piece.vertex_groups:
+                continue
+            try:
+                if not cloth_sim.is_enabled(piece):
+                    cloth_sim.enable(piece)
+                cloth_sim.bake(piece, start, end)
+                done.append(piece.name)
+            except (ValueError, RuntimeError) as error:
+                errors.append(f"{piece.name} : {str(error)[:100]}")
+        if done:
+            baked[body[OBJECT_KEY]] = done
+    if errors:
+        baked[-1] = errors
+    return baked
+
+
 # --- élimination hors caméra (culling) -------------------------------------------------------------------------------------------------------------------------
 CULL_KEY = "humanloom_crowd_cull"
 CULL_PROPERTIES = ("hide_viewport", "hide_render")
