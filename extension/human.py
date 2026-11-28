@@ -9,6 +9,8 @@ entrées du modificateur « HL Human », jamais des clés de forme.
 
 from pathlib import Path
 import re
+
+import numpy as np
 import uuid as uuid_module
 
 import bpy
@@ -93,6 +95,48 @@ _STATE_MESSAGES = {
     "duplicate": "plusieurs modificateurs portent le groupe « HL Human » (supprimez la copie)",
     "incompatible": "le modificateur « HL Human » utilise un groupe de nœuds qui n'a pas les entrées attendues",
 }
+
+
+def needs_group_upgrade(obj):
+    """Vrai pour un humain enregistré avec une version plus ancienne du groupe « HL Human » (il manque des entrées : commandes de visage ajoutées depuis)."""
+    return obj is not None and obj.type == "MESH" and modifier_status(obj)[0] == "incompatible"
+
+
+def upgrade_node_group(obj):
+    """Met à jour le groupe « HL Human » d'un humain ancien : le nouveau groupe remplace l'ancien dans le modificateur, les valeurs des entrées existantes (mêmes identifiants) sont reportées, les
+    couches de visage manquantes (attributs `b_f*`, `b_u*`) sont copiées dans le maillage du corps ; la forme au neutre ne change pas. Retourne le nombre d'entrées ajoutées (0 si déjà à jour)."""
+    if not needs_group_upgrade(obj):
+        return 0
+    modifier = obj.modifiers.get(MODIFIER_NAME)
+    old = modifier.node_group
+    before = {item.identifier for item in old.interface.items_tree if item.item_type == "SOCKET" and item.in_out == "INPUT"}
+    values = {key: float(getattr(modifier.properties.inputs, key).value) for key in before & {v[0] for v in sockets().values()} if hasattr(modifier.properties.inputs, key)}
+    old.name = GROUP_NAME + " (ancien)"
+    new_group, new_mesh = load_nodes()
+    new_group.name = GROUP_NAME
+    mesh = obj.data
+    if len(new_mesh.vertices) == len(mesh.vertices):
+        for attribute in new_mesh.attributes:
+            if re.fullmatch(r"b(_[uf])?\d+", attribute.name) and attribute.name not in mesh.attributes:
+                target = mesh.attributes.new(attribute.name, attribute.data_type, attribute.domain)
+                if attribute.data_type == "FLOAT_VECTOR":
+                    buffer = np.empty(len(mesh.vertices) * 3, np.float32)
+                    attribute.data.foreach_get("vector", buffer)
+                    target.data.foreach_set("vector", buffer)
+                elif attribute.data_type == "FLOAT":
+                    buffer = np.empty(len(mesh.vertices), np.float32)
+                    attribute.data.foreach_get("value", buffer)
+                    target.data.foreach_set("value", buffer)
+    modifier.node_group = new_group
+    for key, value in values.items():
+        if hasattr(modifier.properties.inputs, key):
+            getattr(modifier.properties.inputs, key).value = value
+    bpy.data.meshes.remove(new_mesh)
+    if old.users == 0:
+        bpy.data.node_groups.remove(old)
+    _COMPATIBLE.clear()
+    obj.update_tag()
+    return len({item.identifier for item in new_group.interface.items_tree if item.item_type == "SOCKET" and item.in_out == "INPUT"} - before)
 
 
 def modifier_of(obj):

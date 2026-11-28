@@ -117,7 +117,14 @@ def process_pending(wait=False):
 
 def _queue(obj):
     """Met le corps en attente de régénération s'il est obsolète (aucune écriture de données : appelable depuis un gestionnaire)."""
-    if obj.name in _pending or obj.type != "MESH" or not obj.children or not human.is_native(obj) or not enabled(obj) or not is_stale(obj):
+    if obj.name in _pending or obj.type != "MESH" or not obj.children or not human.is_native(obj):
+        return False
+    try:
+        if not _eligible(obj):
+            return False
+        if not is_stale(obj):
+            return False
+    except human.HumanStateError:  # groupe ancien (entrées manquantes) : voir `human.upgrade_node_group`
         return False
     _pending[obj.name] = [skeleton.morph_fingerprint(obj), _now()]
     if not bpy.app.timers.is_registered(_timer):
@@ -131,6 +138,12 @@ def scan_all():
 
 
 def _scan_timer():
+    for obj in bpy.data.objects:  # scènes enregistrées avec un ancien groupe de nœuds : mise à niveau silencieuse (forme au neutre inchangée)
+        if human.is_native(obj) and human.needs_group_upgrade(obj):
+            try:
+                human.upgrade_node_group(obj)
+            except Exception as error:  # noqa: BLE001
+                print("HumanLoom : mise à niveau du groupe impossible pour", obj.name, ":", error)
     scan_all()
     return None
 

@@ -24,7 +24,7 @@ from extension.animation import dental, face, skeleton  # noqa: E402
 ARGS = sys.argv[sys.argv.index("--") + 1:]
 OUT = Path(ARGS[0])
 MORPH = ARGS[ARGS.index("--morph") + 1]
-POSES = json.loads(Path(ARGS[ARGS.index("--poses") + 1]).read_text(encoding="utf-8"))
+POSES = json.loads(Path(ARGS[ARGS.index("--poses") + 1]).read_text(encoding="utf-8-sig"))
 SIZE = int(ARGS[ARGS.index("--size") + 1]) if "--size" in ARGS else 300
 ZOOM = ARGS[ARGS.index("--zoom") + 1] if "--zoom" in ARGS else "mouth"
 PROFILE = "--profile" in ARGS
@@ -75,7 +75,7 @@ def shoot(label, view):
 
 for label, spec in POSES.items():
     pose = face.arkit_to_pose(spec["arkit"]) if "arkit" in spec else dict(spec["pose"])
-    face.apply_pose(body, pose)
+    face.apply_pose(body, {"_gaze": [0.0, 0.0], "_gaze_L": [0.0, 0.0], "_gaze_R": [0.0, 0.0], **pose})  # le regard est remis droit entre deux poses (une clé absente ne touche pas aux yeux)
     bpy.context.view_layer.update()
     shoot(label, "face")
     if PROFILE:
