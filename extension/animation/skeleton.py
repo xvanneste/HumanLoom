@@ -24,7 +24,7 @@ try:
 except ImportError:  # importé à plat par certains scripts de test
     import human
 
-VERSION = 2  # 2 : poids symétrisés (gauche reporté à droite, tools/mirror_rig_weights.py ; plis du cou −32 % sur 30 actions réelles). L'adoucissement des poids de clavicule au cou a été ESSAYÉ puis ABANDONNÉ (plis du cou ×5,5). Retour arrière : restore_weights_backup (poids du corps) ou git (fichier de poids)
+VERSION = 3  # 3 : poids de mâchoire « bouche ovale » (joint des commissures fermé, écart des lèvres (1 - (x/x_o)²)^0,75 nul au début du joint : tools/build_human_jaw.py, CONCEPTION_F0_BOUCHE.md §10) ; une scène en version 2 est migrée à la mise à jour du squelette (migrate_weights). 2 : poids symétrisés (gauche reporté à droite, tools/mirror_rig_weights.py ; plis du cou −32 % sur 30 actions réelles). L'adoucissement des poids de clavicule au cou a été ESSAYÉ puis ABANDONNÉ (plis du cou ×5,5). Retour arrière : restore_weights_backup (poids du corps) ou git (fichier de poids)
 DATA = Path(__file__).resolve().parent.parent / "data"
 ANCHORS_FILE = DATA / "human_rig_anchors.json"
 WEIGHTS_FILE = DATA / "human_rig_weights.npz"
