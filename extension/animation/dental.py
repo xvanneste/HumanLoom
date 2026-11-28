@@ -521,11 +521,13 @@ def install(body, armature, points=None, hint=None):
         obj["hl_dental_primary"] = bool(primary)
         obj["hl_dental_mode"] = dentition_mode(body)
         obj[FINGERPRINT] = fingerprint(body)
+        obj[skeleton.MORPH_FINGERPRINT] = skeleton.morph_fingerprint(body)
         made.append(obj)
     vertices, polygons = tongue_mesh(points, body, tree, z_slit, y_slit, stature, prov, opening=(open_tree, rotate))
     obj = _make_object(KINDS["tongue"][0], vertices, polygons, None, [tongue_material], KINDS["tongue"][1], body, armature)
     add_tongue_shapes(obj, stature / prov["arcade"]["stature_de_reference_m"])
     obj[FINGERPRINT] = fingerprint(body)
+    obj[skeleton.MORPH_FINGERPRINT] = skeleton.morph_fingerprint(body)
     made.append(obj)
     return made
 

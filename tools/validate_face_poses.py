@@ -70,6 +70,20 @@ check("P2c_regard_dans_la_pose_lue", abs(read_with_gaze.get("_gaze", [0, 0])[0] 
 face.apply_pose(body, {"_gaze": [0.0, 0.0]})
 face.apply_pose(body, {})
 
+# P2d yeux INDÉPENDANTS : un regard par œil (ARKit eyeLook*), relu, restauré, mélangé, remis à zéro
+independent = {"_gaze_L": [30.0, 10.0], "_gaze_R": [-12.0, -20.0]}
+face.apply_pose(body, independent)
+read_eyes = face.read_pose(body)
+face.apply_pose(body, {"_gaze": [0.0, 0.0], "_gaze_L": [0.0, 0.0], "_gaze_R": [0.0, 0.0]})
+face.apply_pose(body, read_eyes)
+again = face.read_pose(body)
+mixed = face.mix_poses(independent, {"_gaze": [10.0, 0.0]}, 0.5)
+face.apply_pose(body, {"_gaze": [0.0, 0.0], "_gaze_L": [0.0, 0.0], "_gaze_R": [0.0, 0.0]})
+after_zero = face.read_pose(body)
+check("P2d_yeux_independants", all(abs(read_eyes[k][i] - independent[k][i]) < 0.05 for k in independent for i in range(2)) and "_gaze" not in read_eyes and all(abs(again[k][i] - independent[k][i]) < 0.05 for k in independent for i in range(2))
+      and abs(mixed["_gaze_L"][0] - 15.0) < 1e-9 and abs(mixed["_gaze"][0] - 5.0) < 1e-9 and "_gaze_L" not in after_zero and "_gaze" not in after_zero, {"lu": {k: read_eyes.get(k) for k in independent}, "melange": mixed})
+face.apply_pose(body, {})
+
 
 # P3
 visemes = {k: v for k, v in face.builtin_poses().items() if v["categorie"] == "visème"}
@@ -89,7 +103,7 @@ try:
 except ValueError:
     rejected = True
 check("P4_arkit_couverture", report["total"] == 52 and sum(report["par_categorie"].values()) == 52 and 0.3 < report["couverture_ponderee"] <= 1.0 and rejected
-      and abs(pose["_jaw"] - 15.0) < 1e-6 and pose["smile_L"] == 1.0 and abs(pose["_tongue"]["langue_sortie"] - 0.5) < 1e-6 and abs(pose["_gaze"][1] - 35.0) < 1e-6 and abs(pose["brow_inner_up"] - 0.4) < 1e-6
+      and abs(pose["_jaw"] - 15.0) < 1e-6 and pose["smile_L"] == 1.0 and abs(pose["_tongue"]["langue_sortie"] - 0.5) < 1e-6 and abs(pose["_gaze_L"][1] - 35.0) < 1e-6 and abs(pose["_gaze_R"][1] - 35.0) < 1e-6 and "_gaze" not in pose and face.arkit_to_pose({"eyeLookOutLeft": 1.0})["_gaze_R"] == [0.0, 0.0] and abs(pose["brow_inner_up"] - 0.4) < 1e-6
       and all(c in FACE_COMMANDS or c.startswith("_") for ent in face.ARKIT.values() for c, _ in ent[1]),
       {"par_categorie": report["par_categorie"], "couverture_ponderee": report["couverture_ponderee"], "non_couverts": report["non_couverts"]})
 face.apply_pose(body, pose)

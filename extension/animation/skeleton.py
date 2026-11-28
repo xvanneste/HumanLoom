@@ -24,7 +24,7 @@ try:
 except ImportError:  # importé à plat par certains scripts de test
     import human
 
-VERSION = 2  # 2 : poids symétrisés (gauche reporté à droite, tools/mirror_rig_weights.py ; plis du cou −32 % sur 30 actions réelles). L'adoucissement des poids de clavicule au cou a été ESSAYÉ puis ABANDONNÉ (plis du cou ×5,5). Retour arrière : restore_weights_backup (poids du corps) ou git (fichier de poids)
+VERSION = 3  # 3 : poids de mâchoire « bouche ovale » (joint des commissures fermé, écart des lèvres (1 - (x/x_o)²)^0,75 nul au début du joint : tools/build_human_jaw.py, CONCEPTION_F0_BOUCHE.md §10) ; une scène en version 2 est migrée à la mise à jour du squelette (migrate_weights). 2 : poids symétrisés (gauche reporté à droite, tools/mirror_rig_weights.py ; plis du cou −32 % sur 30 actions réelles). L'adoucissement des poids de clavicule au cou a été ESSAYÉ puis ABANDONNÉ (plis du cou ×5,5). Retour arrière : restore_weights_backup (poids du corps) ou git (fichier de poids)
 DATA = Path(__file__).resolve().parent.parent / "data"
 ANCHORS_FILE = DATA / "human_rig_anchors.json"
 WEIGHTS_FILE = DATA / "human_rig_weights.npz"
@@ -249,6 +249,19 @@ def fingerprint(body):
     return hashlib.sha1(json.dumps(values, sort_keys=True).encode()).hexdigest()[:16]
 
 
+MORPH_FINGERPRINT = "hl_morph_fingerprint"  # empreinte de la seule MORPHOLOGIE (sans les commandes d'expression) : change quand les os, les dents et la langue doivent être reposés (animation/autoupdate.py)
+
+
+def morph_fingerprint(body):
+    """Comme `fingerprint`, mais sans les commandes d'expression (`proportions.FACE_COMMANDS`) : un sourire ou une bouche ouverte ne rendent pas le rig obsolète."""
+    try:
+        from ..proportions import FACE_COMMANDS
+    except ImportError:  # importé à plat par certains scripts de test
+        from proportions import FACE_COMMANDS
+    values = {name: round(float(human.get_value(body, name)), 6) for name in sorted(human.sockets()) if name not in FACE_COMMANDS}
+    return hashlib.sha1(json.dumps(values, sort_keys=True).encode()).hexdigest()[:16]
+
+
 # --- état du rig ----------------------------------------------------------------------------------------------------------------------------------
 
 def rigs_of(body):
@@ -282,7 +295,8 @@ def status(body):
         problems.append("Version du rig différente de celle de l'extension : « Mettre à jour le squelette » migre les poids vers les poids symétrisés (sauvegardés avant ; les poids peints à la main seraient remplacés).")
     if problems:
         return NEEDS_CONFIGURATION, problems
-    if rig.get(FINGERPRINT) != fingerprint(body):
+    stored = rig.get(MORPH_FINGERPRINT)  # rigs récents : la morphologie seule compte ; anciens rigs : empreinte complète (comportement d'origine)
+    if (stored != morph_fingerprint(body)) if stored is not None else (rig.get(FINGERPRINT) != fingerprint(body)):
         return OUTDATED, ["Les réglages de morphologie ont changé depuis la pose des os."]
     return INSTALLED, []
 
@@ -469,6 +483,7 @@ def install(body, method=STORED, weights=True, correctives=True):
         _set_bones(armature, table)
         bpy.ops.object.mode_set(mode="OBJECT")
         armature[FINGERPRINT] = fingerprint(body)
+        armature[MORPH_FINGERPRINT] = morph_fingerprint(body)
         attach_eyes(body, armature)
         if weights:  # `weights=False` : le maillage partagé (foule) porte déjà les groupes et les poids
             _apply_weights(body, [entry["name"] for entry in table], computed)
@@ -922,6 +937,7 @@ def update(body, dental=False):
         _set_bones(armature, table)
         bpy.ops.object.mode_set(mode="OBJECT")
     armature[FINGERPRINT] = fingerprint(body)
+    armature[MORPH_FINGERPRINT] = morph_fingerprint(body)
     attach_eyes(body, armature)
     if dental:
         from . import dental as dental_module

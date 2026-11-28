@@ -4,7 +4,8 @@ Une POSE est un dictionnaire : noms de commandes de `proportions.FACE_COMMANDS` 
   `_jaw`     angle d'ouverture de la mâchoire en degrés (os `jaw`) ;
   `_jaw_side` translation latérale de la mâchoire en mm (gauche > 0 ; max 7,5) ; `_jaw_forward` propulsion en mm (max 8,4) ;
   `_tongue`  {nom de forme de `dental.TONGUE_SHAPES`: valeur 0-1} ;
-  `_gaze`    [horizontal, vertical] en degrés (os `eye.L/.R`).
+  `_gaze`    [horizontal, vertical] en degrés, commun aux deux yeux (os `eye.L/.R`) ;
+  `_gaze_L`, `_gaze_R` [horizontal, vertical] en degrés, un regard par œil (yeux INDÉPENDANTS : ARKit eyeLook*) ; s'ils sont présents ils s'ajoutent à `_gaze`. Horizontal > 0 : vers +x (gauche du personnage).
 D-34 : toutes les poses sont ÉCRITES PAR NOUS ; aucune donnée de visage tierce. D-35 : ce qui n'a pas été lu dans une publication est déclaré « non vérifié »."""
 import json
 import math
@@ -51,36 +52,36 @@ VISEMES = {
 # Les 52 noms de coefficients sont ceux du jeu de formes ARKit (documentation d'Apple, relue de mémoire : la page n'a pas été relue ici). Aucun coefficient n'est inventé : chaque ligne dit si notre visage
 # le couvre (« direct » : même geste, « approx » : geste voisin, « os » : porté par un os, « forme » : forme de langue, « non couvert » : rien). Le sens gauche/droite (côté du sujet ou de l'observateur)
 # n'est pas vérifié : nos commandes `.L` sont du côté +x du personnage. Poids = valeur de commande pour un coefficient à 1.
-# ANI-009 : les 8 coefficients eyeLook* sont « approchés » (et non « os ») : `_gaze` n'est qu'un regard commun [horizontal, vertical] ; les mouvements INDÉPENDANTS des deux yeux (un œil vers l'intérieur, l'autre vers le haut) sont
-# perdus à la conversion (moyenne des deux yeux). Couvrir pleinement ces coefficients demande un regard par œil.
+# ANI-009 (résolu) : les 8 coefficients eyeLook* sont « os » : chaque œil a son propre regard (`_gaze_L`, `_gaze_R`, os `eye.L/.R` indépendants) ; In/Out sont relatifs à chaque œil (Left Out = vers +x, Left In = vers -x ;
+# Right Out = vers -x, Right In = vers +x). Le sens gauche/droite des noms ARKit n'est pas vérifié (voir plus haut).
 ARKIT = {
     "eyeBlinkLeft": ("direct", [("blink_L", 1.0)]), "eyeBlinkRight": ("direct", [("blink_R", 1.0)]),
-    "eyeLookDownLeft": ("approx", [("_gaze", 1.0)]), "eyeLookDownRight": ("approx", [("_gaze", 1.0)]),
-    "eyeLookInLeft": ("approx", [("_gaze", 1.0)]), "eyeLookInRight": ("approx", [("_gaze", 1.0)]),
-    "eyeLookOutLeft": ("approx", [("_gaze", 1.0)]), "eyeLookOutRight": ("approx", [("_gaze", 1.0)]),
-    "eyeLookUpLeft": ("approx", [("_gaze", 1.0)]), "eyeLookUpRight": ("approx", [("_gaze", 1.0)]),
-    "eyeSquintLeft": ("approx", [("eye_squint", 1.0)]), "eyeSquintRight": ("approx", [("eye_squint", 1.0)]),
-    "eyeWideLeft": ("approx", [("eye_wide", 1.0)]), "eyeWideRight": ("approx", [("eye_wide", 1.0)]),
+    "eyeLookDownLeft": ("os", [("_gaze_eye", 1.0)]), "eyeLookDownRight": ("os", [("_gaze_eye", 1.0)]),
+    "eyeLookInLeft": ("os", [("_gaze_eye", 1.0)]), "eyeLookInRight": ("os", [("_gaze_eye", 1.0)]),
+    "eyeLookOutLeft": ("os", [("_gaze_eye", 1.0)]), "eyeLookOutRight": ("os", [("_gaze_eye", 1.0)]),
+    "eyeLookUpLeft": ("os", [("_gaze_eye", 1.0)]), "eyeLookUpRight": ("os", [("_gaze_eye", 1.0)]),
+    "eyeSquintLeft": ("direct", [("eye_squint_L", 1.0)]), "eyeSquintRight": ("direct", [("eye_squint_R", 1.0)]),
+    "eyeWideLeft": ("direct", [("eye_wide_L", 1.0)]), "eyeWideRight": ("direct", [("eye_wide_R", 1.0)]),
     "jawForward": ("os", [("_jaw_forward", 1.0)]), "jawLeft": ("os", [("_jaw_side", 1.0)]), "jawRight": ("os", [("_jaw_side", -1.0)]),
     "jawOpen": ("os", [("_jaw", 1.0)]),
     "mouthClose": ("approx", [("lips_press", 0.7)]),
     "mouthFunnel": ("approx", [("lip_pucker", 0.5)]), "mouthPucker": ("direct", [("lip_pucker", 1.0)]),
-    "mouthLeft": ("approx", [("_jaw_side", 0.4)]), "mouthRight": ("approx", [("_jaw_side", -0.4)]),
+    "mouthLeft": ("direct", [("mouth_shift_L", 1.0)]), "mouthRight": ("direct", [("mouth_shift_R", 1.0)]),
     "mouthSmileLeft": ("direct", [("smile_L", 1.0)]), "mouthSmileRight": ("direct", [("smile_R", 1.0)]),
-    "mouthFrownLeft": ("approx", [("mouth_down", 1.0)]), "mouthFrownRight": ("approx", [("mouth_down", 1.0)]),
-    "mouthDimpleLeft": ("non couvert", []), "mouthDimpleRight": ("non couvert", []),
-    "mouthStretchLeft": ("approx", [("lip_stretch", 1.0)]), "mouthStretchRight": ("approx", [("lip_stretch", 1.0)]),
-    "mouthRollLower": ("non couvert", []), "mouthRollUpper": ("non couvert", []),
+    "mouthFrownLeft": ("direct", [("mouth_down_L", 1.0)]), "mouthFrownRight": ("direct", [("mouth_down_R", 1.0)]),
+    "mouthDimpleLeft": ("direct", [("dimpler_L", 1.0)]), "mouthDimpleRight": ("direct", [("dimpler_R", 1.0)]),
+    "mouthStretchLeft": ("direct", [("lip_stretch_L", 1.0)]), "mouthStretchRight": ("direct", [("lip_stretch_R", 1.0)]),
+    "mouthRollLower": ("direct", [("lip_roll_lower", 1.0)]), "mouthRollUpper": ("direct", [("lip_roll_upper", 1.0)]),
     "mouthShrugLower": ("approx", [("chin_raise", 1.0)]), "mouthShrugUpper": ("approx", [("upper_lip_raise", 0.5)]),
-    "mouthPressLeft": ("approx", [("lips_press", 1.0)]), "mouthPressRight": ("approx", [("lips_press", 1.0)]),
-    "mouthLowerDownLeft": ("non couvert", []), "mouthLowerDownRight": ("non couvert", []),
-    "mouthUpperUpLeft": ("approx", [("upper_lip_raise", 1.0)]), "mouthUpperUpRight": ("approx", [("upper_lip_raise", 1.0)]),
-    "browDownLeft": ("approx", [("brow_down", 1.0)]), "browDownRight": ("approx", [("brow_down", 1.0)]),
+    "mouthPressLeft": ("direct", [("lips_press_L", 1.0)]), "mouthPressRight": ("direct", [("lips_press_R", 1.0)]),
+    "mouthLowerDownLeft": ("direct", [("lower_lip_down_L", 1.0)]), "mouthLowerDownRight": ("direct", [("lower_lip_down_R", 1.0)]),
+    "mouthUpperUpLeft": ("direct", [("upper_lip_raise_L", 1.0)]), "mouthUpperUpRight": ("direct", [("upper_lip_raise_R", 1.0)]),
+    "browDownLeft": ("direct", [("brow_down_L", 1.0)]), "browDownRight": ("direct", [("brow_down_R", 1.0)]),
     "browInnerUp": ("direct", [("brow_inner_up", 1.0)]),
-    "browOuterUpLeft": ("approx", [("brow_up", 1.0)]), "browOuterUpRight": ("approx", [("brow_up", 1.0)]),
+    "browOuterUpLeft": ("direct", [("brow_outer_up_L", 1.0)]), "browOuterUpRight": ("direct", [("brow_outer_up_R", 1.0)]),
     "cheekPuff": ("direct", [("cheek_puff", 1.0)]),
-    "cheekSquintLeft": ("approx", [("cheek_raise", 1.0)]), "cheekSquintRight": ("approx", [("cheek_raise", 1.0)]),
-    "noseSneerLeft": ("approx", [("nose_wrinkle", 1.0)]), "noseSneerRight": ("approx", [("nose_wrinkle", 1.0)]),
+    "cheekSquintLeft": ("direct", [("cheek_raise_L", 1.0)]), "cheekSquintRight": ("direct", [("cheek_raise_R", 1.0)]),
+    "noseSneerLeft": ("direct", [("nose_wrinkle_L", 1.0)]), "noseSneerRight": ("direct", [("nose_wrinkle_R", 1.0)]),
     "tongueOut": ("forme", [("_tongue:langue_sortie", 1.0)]),
 }
 COVERAGE_WEIGHT = {"direct": 1.0, "os": 1.0, "forme": 1.0, "approx": 0.5, "non couvert": 0.0}
@@ -120,19 +121,19 @@ def arkit_to_pose(coefficients):
             elif command.startswith("_tongue:"):
                 tongue = pose.setdefault("_tongue", {})
                 tongue[command.split(":")[1]] = max(tongue.get(command.split(":")[1], 0.0), value * weight)
-            elif command == "_gaze":
+            elif command == "_gaze_eye":  # regard d'UN œil : « Left »/« Right » dans le nom du coefficient
                 for key in ("Up", "Down", "In", "Out"):
                     if "Look" + key in name:
-                        gaze[key.lower()].append((name.endswith("Left"), value))
+                        gaze[key.lower()].append((name.endswith("Left"), value * weight))
             else:
                 pose[command] = max(pose.get(command, 0.0), value * weight)
     if any(gaze.values()):
-        def mean(items):
-            return sum(v for _, v in items) / 2.0  # deux yeux
+        def total(kind, left):
+            return sum(v for is_left, v in gaze[kind] if is_left == left)
 
-        yaw_left = sum(v for left, v in gaze["out"] if left) - sum(v for left, v in gaze["in"] if left)
-        yaw_right = sum(v for left, v in gaze["in"] if not left) - sum(v for left, v in gaze["out"] if not left)
-        pose["_gaze"] = [(yaw_left + yaw_right) / 2.0 * skeleton.GAZE_LIMITS["horizontal_deg"], (mean(gaze["up"]) - mean(gaze["down"])) * skeleton.GAZE_LIMITS["vertical_deg"]]
+        horizontal, vertical = skeleton.GAZE_LIMITS["horizontal_deg"], skeleton.GAZE_LIMITS["vertical_deg"]
+        pose["_gaze_L"] = [float(np.clip(total("out", True) - total("in", True), -1.0, 1.0)) * horizontal, float(np.clip(total("up", True) - total("down", True), -1.0, 1.0)) * vertical]
+        pose["_gaze_R"] = [float(np.clip(total("in", False) - total("out", False), -1.0, 1.0)) * horizontal, float(np.clip(total("up", False) - total("down", False), -1.0, 1.0)) * vertical]
     return pose
 
 
@@ -206,10 +207,11 @@ def read_pose(body):
         eyes = [rigs[0].pose.bones["eye." + s] for s in ("L", "R")]
         for eye in eyes:
             eye.rotation_mode = "XYZ"
-        yaw = sum(sign_yaw * math.degrees(e.rotation_euler[2]) for e in eyes) / 2.0
-        pitch = sum(sign_pitch * math.degrees(e.rotation_euler[0]) for e in eyes) / 2.0
-        if abs(yaw) > 0.01 or abs(pitch) > 0.01:
-            pose["_gaze"] = [round(yaw, 3), round(pitch, 3)]
+        per_eye = [[round(sign_yaw * math.degrees(e.rotation_euler[2]), 3), round(sign_pitch * math.degrees(e.rotation_euler[0]), 3)] for e in eyes]
+        if max(abs(per_eye[0][0] - per_eye[1][0]), abs(per_eye[0][1] - per_eye[1][1])) > 0.05:  # yeux indépendants (convergence, divergence, ARKit eyeLook*)
+            pose["_gaze_L"], pose["_gaze_R"] = per_eye
+        elif max(abs(per_eye[0][0]), abs(per_eye[0][1]), abs(per_eye[1][0]), abs(per_eye[1][1])) > 0.01:
+            pose["_gaze"] = [round((per_eye[0][0] + per_eye[1][0]) / 2.0, 3), round((per_eye[0][1] + per_eye[1][1]) / 2.0, 3)]
     tongue = _tongue_object(body)
     if tongue is not None and tongue.data.shape_keys is not None:
         values = {k.name: round(k.value, 4) for k in tongue.data.shape_keys.key_blocks if k.name in dental.TONGUE_SHAPES and k.value > 1e-6}
@@ -226,7 +228,7 @@ def mix_poses(first, second, factor):
         if name == "_tongue":
             keys = set(first.get(name, {})) | set(second.get(name, {}))
             mixed[name] = {k: (1 - factor) * first.get(name, {}).get(k, 0.0) + factor * second.get(name, {}).get(k, 0.0) for k in keys}
-        elif name == "_gaze":
+        elif name in ("_gaze", "_gaze_L", "_gaze_R"):
             a, b = first.get(name, [0.0, 0.0]), second.get(name, [0.0, 0.0])
             mixed[name] = [(1 - factor) * a[i] + factor * b[i] for i in range(2)]
         else:
@@ -236,6 +238,20 @@ def mix_poses(first, second, factor):
 
 def _tongue_object(body):
     return dental.part_of(body, "tongue")
+
+
+def set_eyes(body, common, left, right):
+    """Regard de CHAQUE œil (yeux indépendants) : angle de l'œil = regard commun + regard propre ([horizontal, vertical] en degrés ; horizontal > 0 vers +x). Retourne False sans os de regard."""
+    rigs = skeleton.rigs_of(body)
+    if not rigs or "eye.L" not in rigs[0].pose.bones or "eye.R" not in rigs[0].pose.bones:
+        return False
+    sign_yaw, sign_pitch = skeleton._gaze_axes(rigs[0])
+    for side, own in (("L", left), ("R", right)):
+        pose_bone = rigs[0].pose.bones["eye." + side]
+        pose_bone.rotation_mode = "XYZ"
+        pose_bone.rotation_euler = (sign_pitch * math.radians(float(common[1]) + float(own[1])), 0.0, sign_yaw * math.radians(float(common[0]) + float(own[0])))
+    bpy.context.view_layer.update()
+    return True
 
 
 def apply_pose(body, pose):
@@ -253,7 +269,9 @@ def apply_pose(body, pose):
             if key.name in dental.TONGUE_SHAPES:
                 key.value = float(np.clip(pose.get("_tongue", {}).get(key.name, 0.0), 0.0, 1.0))
         report["langue"] = True
-    if "_gaze" in pose:
+    if "_gaze_L" in pose or "_gaze_R" in pose:
+        report["regard"] = set_eyes(body, pose.get("_gaze", [0.0, 0.0]), pose.get("_gaze_L", [0.0, 0.0]), pose.get("_gaze_R", [0.0, 0.0]))
+    elif "_gaze" in pose:
         report["regard"] = skeleton.set_gaze(body, float(pose["_gaze"][0]), float(pose["_gaze"][1]))
     bpy.context.view_layer.update()
     return report

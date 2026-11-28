@@ -10,7 +10,7 @@ from bpy_extras.io_utils import ExportHelper, ImportHelper
 from . import anatomy, landmark_sets, character_presets, measurements, geometry_quality, surface_fix, body_profiles, age_shapes, skin_relief, groom, human
 from . import accessories_ui, cloth_ui, crowd, crowd_ui, garments, garments_ui
 from .animation import ui as animation_ui
-from .proportions import BASE_ID, BODY_CONTROLS, FAT_CONTROLS, MUSCLE_CONTROLS, FACE_CONTROLS, CONTROLS, CURRENT_SCHEMA, FACE_COMMANDS, FACE_COMMAND_LABELS, FACE_PRESETS, bind_control, property_name
+from .proportions import BASE_ID, BODY_CONTROLS, FAT_CONTROLS, MUSCLE_CONTROLS, FACE_CONTROLS, CONTROLS, CURRENT_SCHEMA, FACE_COMMANDS, FACE_COMMANDS_FINE, FACE_COMMAND_LABELS, FACE_PRESETS, bind_control, property_name
 
 # Ancien moteur (schéma 9) : l'asset n'est plus livré dans le paquet (lot 5) ; il n'existe que dans le dépôt, sous tools/data.
 # Dans une extension installée, il est absent : `human_modeling.create` refuse alors de créer un humain de l'ancien moteur.
@@ -704,7 +704,8 @@ def _face_group_class(key, label, identifiers):
 
 FACE_GROUP_CLASSES = tuple(_face_group_class(*group) for group in FACE_GROUPS)
 # Expressions (commandes pilotes du groupe de nœuds) : sous-panneau à part, hors de FACE_GROUPS (ces commandes ne sont pas des contrôles de morphologie)
-FACE_EXPRESSIONS_CLASS = _face_group_class("expressions", "Expressions (commandes pilotes)", tuple(c for c in FACE_COMMANDS if c != "mouth_open"))
+FACE_EXPRESSIONS_CLASS = _face_group_class("expressions", "Expressions (commandes pilotes)", tuple(c for c in FACE_COMMANDS if c != "mouth_open" and c not in FACE_COMMANDS_FINE))
+FACE_FINE_CLASS = _face_group_class("fine", "Expressions fines : côtés, lèvres roulées (ARKit)", FACE_COMMANDS_FINE)
 
 
 class HUMANMODELING_PT_presets(bpy.types.Panel):
@@ -1187,6 +1188,7 @@ CLASSES = (
     HUMANMODELING_PT_face,
     *FACE_GROUP_CLASSES,
     FACE_EXPRESSIONS_CLASS,
+    FACE_FINE_CLASS,
     HUMANMODELING_PT_presets,
     HUMANMODELING_PT_measurements,
     HUMANMODELING_PT_anatomy,

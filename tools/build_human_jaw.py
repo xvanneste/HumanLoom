@@ -6,7 +6,9 @@ Règle (calculée une fois sur la cage du corps par défaut ; la topologie est f
 - plan d'occlusion : hauteur de la fente labiale à chaque |x| (paires de sommets lèvre haute / lèvre basse proches et non voisins) ; tout ce qui est SOUS ce plan suit la mâchoire, tout ce
   qui est au-dessus reste sur la tête. Rampe étroite (1 mm) près de la fente pour que les deux lèvres se séparent franchement, large (8 mm) ailleurs (joues, cavité) ;
 - estompage vers l'arrière (peau devant l'oreille seulement) et vers le bas (sous le menton, jusqu'à 65 mm sous le gnathion) ;
-- les sommets de la fente reçoivent exactement 0 (haut) et 1 (bas).
+- les sommets de la fente reçoivent exactement 0 (haut) et 1 (bas) au milieu ; l'écart des deux lèvres décroît comme (1 - (x/x_o)²)^0,75 et s'annule au début du joint des commissures (x_o), où les deux lèvres valent CORNER (0,5) ;
+  les sommets du joint des commissures (appariés vers le haut et vers le bas) reçoivent la moyenne des deux lèvres (version 3 du rig, CONCEPTION_F0_BOUCHE.md §10).
+Réglages d'essai (variables d'environnement) : HL_JAW_CORNER, HL_JAW_POWER, HL_JAW_OPEN_MARGIN, HL_JAW_SMOOTH, HL_JAW_OUT (fichier de sortie) ; sans elles, le fichier livré est reproduit.
 Tous les paramètres numériques ci-dessous sont PROVISOIRES et propres à ce modèle : aucune valeur n'est tirée d'une publication (D-35 : « non vérifié »)."""
 from pathlib import Path
 import sys
@@ -82,18 +84,35 @@ if WIDE:
 else:
     w *= 1.0 - smooth((P[:, 1] - (hinge_y - 0.010)) / 0.030)  # estompage vers l'oreille (élargi à 75 mm : la torsion du cou à 45° retournait 190 triangles, R6)
     w *= smooth((P[:, 2] - (chin_z - 0.065)) / 0.055)  # sous le menton : 65 mm (à 100 et 150 mm la torsion du cou à 45°, R6, retournait 190 triangles)
-# les sommets de la fente : 0 / 1 au milieu des lèvres, mais les commissures suivent la mâchoire À MOITIÉ (le muscle orbiculaire et les muscles des joues les retiennent) : les deux lèvres
-# convergent vers 0,5 au coin, ce qui donne une ouverture en lentille et non un rectangle
-ellipse = np.sqrt(np.clip(1.0 - (np.abs(P[:, 0]) / corner_x) ** 2, 0.0, 1.0))  # écart des deux lèvres à x : e(x) = sqrt(1 - (x / x_coin)^2), soit une ouverture en LENTILLE (ellipse)
-UPPER_FOLLOW = 0.0  # essayé à 0,12 : la lèvre haute DESCEND avec la mâchoire et recouvre les dents (exposition 3,3 -> -0,6 mm à 20°) : à 0, elle reste en place
-for v in upper:
-    w[v] = 0.5 - (0.5 - UPPER_FOLLOW) * ellipse[v]
-for v in lower:
-    w[v] = 0.5 + 0.5 * ellipse[v]
-# la peau voisine de la fente est lissée (graphe du maillage, sommets de la fente fixes) pour que le profil elliptique se propage aux lèvres et aux joues sans arête tendue
+# les sommets de la fente : 0 / 1 au milieu des lèvres ; les commissures sont retenues par le modiolus (nœud où s'insèrent l'orbiculaire, le buccinateur et les muscles de l'angle de la
+# bouche) et ne suivent la mâchoire qu'en partie (CORNER) : les deux lèvres convergent vers CORNER aux coins, l'ouverture est une amande, pas un rectangle.
+# Version 3 du rig (correction « bouche carrée » aux petites ouvertures, voir CONCEPTION_F0_BOUCHE.md §10) :
+# - les sommets appariés VERS LE HAUT ET VERS LE BAS (joint des commissures, 19-29 mm de l'axe sur le corps par défaut : bourrelet des lèvres qui relie les deux lèvres près du coin) étaient
+#   rangés avec la lèvre basse (poids ≈ 0,8) : ils tiraient la lèvre haute vers le bas et formaient deux parois verticales de part et d'autre de l'ouverture. Ils reçoivent maintenant la
+#   moyenne des deux lèvres, et l'ouverture s'annule là où le joint commence : le joint reste fermé (une marge de 3 mm au-delà laissait un saut de poids de 0,26 sur 2 mm qui retournait
+#   des triangles du bourrelet de la lèvre basse à 30°) ;
+# - l'écart des lèvres suit e(x) = (1 - (x / x_ouverture)^2)^POWER (POWER = 0,75 : entre l'ellipse 0,5 et la parabole 1 ; la parabole donnait des coins trop pointus) au lieu de
+#   sqrt(1 - (x / x_coin)^2), x_ouverture = début du joint + OPEN_MARGIN (0) ;
+# - les commissures suivent toujours la mâchoire à CORNER = 0,5 (valeur de modélisation NON VÉRIFIÉE : aucune mesure publiée lue). 0,40 et 0,45 ont été essayés (coins plus
+#   « ancrés », forme et triangles retournés équivalents) mais réduisent les dents basses visibles au rire (validate_face_poses P7, homme âgé : 22,4 % -> 14,9 % à 0,45, seuil 15 %).
+CORNER = float(os.environ.get("HL_JAW_CORNER", "0.5"))
+POWER = float(os.environ.get("HL_JAW_POWER", "0.75"))
+OPEN_MARGIN = float(os.environ.get("HL_JAW_OPEN_MARGIN", "0.0"))
+SMOOTH_ITERATIONS = int(os.environ.get("HL_JAW_SMOOTH", "60"))
+UPPER_FOLLOW = 0.0  # essayé à 0,12 : la lèvre haute DESCEND avec la mâchoire et recouvre les dents (exposition 3,3 -> -0,6 mm à 20°) : à 0, elle reste en place au milieu
+joint = upper & lower
+open_x = min(abs(float(P[v, 0])) for v in joint) + OPEN_MARGIN if joint else corner_x
+opening = np.clip(1.0 - (np.abs(P[:, 0]) / open_x) ** 2, 0.0, 1.0) ** POWER
+for v in upper - joint:
+    w[v] = CORNER - (CORNER - UPPER_FOLLOW) * opening[v]
+for v in lower - joint:
+    w[v] = CORNER + (1.0 - CORNER) * opening[v]
+for v in joint:
+    w[v] = CORNER + (1.0 - 2.0 * CORNER + UPPER_FOLLOW) * opening[v] / 2.0
+# la peau voisine de la fente est lissée (graphe du maillage, sommets de la fente fixes) pour que le profil de l'ouverture se propage aux lèvres et aux joues sans arête tendue
 slit_set = upper | lower
 region = [v for v in range(n) if d_slit[v] < 0.03 and v not in slit_set]
-for _ in range(60):
+for _ in range(SMOOTH_ITERATIONS):
     updated = w.copy()
     for v in region:
         near = [w[u] for u in neighbors[v]]
@@ -103,4 +122,4 @@ keep = np.where(w > 0.002)[0]
 OUT.parent.mkdir(parents=True, exist_ok=True)
 np.savez_compressed(OUT, idx=keep.astype(np.int32), w=w[keep].astype(np.float32), slit_upper=np.array(sorted(upper), np.int32), slit_lower=np.array(sorted(lower), np.int32),
                     source=np.array("règle géométrique de tools/build_human_jaw.py ; paramètres provisoires, non vérifiés dans la littérature"))
-print("JAW_OK sommets", len(keep), "paires de fente", len(pairs), "poids 1:", int((w > 0.999).sum()), "hauteur de fente (mm sous le sommet)", round((np.interp(0, centers, heights) - top) * 1000, 1))
+print("JAW_OK sommets", len(keep), "joint des commissures", len(joint), "demi-ouverture mm", round(open_x * 1000, 1), "coin", CORNER, "puissance", POWER, "paires de fente", len(pairs), "poids 1:", int((w > 0.999).sum()), "hauteur de fente (mm sous le sommet)", round((np.interp(0, centers, heights) - top) * 1000, 1))

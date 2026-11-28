@@ -2,7 +2,7 @@
 import bpy
 
 from .. import human
-from . import correctives, skeleton
+from . import autoupdate, correctives, skeleton
 
 
 def _body(context):
@@ -280,6 +280,7 @@ class HUMANLOOM_PT_rig(bpy.types.Panel):
         row.operator("humanloom.rig_update", icon="FILE_REFRESH")
         layout.operator("humanloom.rig_remove", icon="TRASH")
         if state != skeleton.NOT_INSTALLED:
+            layout.prop(body, "hl_rig_autoupdate")
             layout.operator("humanloom.dentition", icon="MESH_MONKEY")
         if state != skeleton.NOT_INSTALLED:
             status = correctives.status(body)
@@ -305,8 +306,10 @@ CLASSES = (HUMANLOOM_OT_rig_install, HUMANLOOM_OT_rig_update, HUMANLOOM_OT_denti
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
+    autoupdate.register()
 
 
 def unregister():
+    autoupdate.unregister()
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

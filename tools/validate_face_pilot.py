@@ -165,7 +165,7 @@ for key, commands in FACE_PRESETS.items():
     chin_rows["preset:" + key] = chin_metrics(skeleton.cage_points(b6))
 zero_commands(b6)
 # La commande « lower_lip_depress » (et les expressions qui l'emploient) a POUR BUT de descendre la lèvre inférieure par rapport au menton (7 mm visés) : seule cette mesure a un seuil propre (8 mm) ; le menton, la zone du menton et l'étage inférieur gardent leurs seuils
-LIP_MOVERS = {"commande:lower_lip_depress"} | {"preset:" + key for key, commands in FACE_PRESETS.items() if commands.get("lower_lip_depress")}
+LIP_MOVERS = {"commande:lower_lip_depress", "commande:lower_lip_down_L", "commande:lower_lip_down_R"} |  {"preset:" + key for key, commands in FACE_PRESETS.items() if commands.get("lower_lip_depress")}
 LIP_THRESH = 8.0
 bad6 = {k: v for k, v in chin_rows.items() if v["pogonion_mm"] > (THRESH_CHIN if k == "commande:chin_raise" else THRESH) or v["zone_menton_max_mm"] > (THRESH_CHIN if k == "commande:chin_raise" else THRESH)
         or v["etage_inferieur_variation_mm"] > (THRESH_CHIN if k == "commande:chin_raise" else THRESH) or v["rapporte_levre_basse_vers_menton_mm"] > (LIP_THRESH if k in LIP_MOVERS else 3.0)}

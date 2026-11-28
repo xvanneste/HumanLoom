@@ -69,10 +69,19 @@ REMOVED_IN_SCHEMA_10 = ("corpulence", "body_mass")
 MERGED_IN_SCHEMA_10 = {"lip_thickness": "lips", "jaw_angle": "jaw"}
 # Commandes de visage ajoutées au groupe de nœuds APRÈS sa génération (tools/build_face_layers.py) : entrées du groupe qui ne viennent pas des clés de forme de l'ancien moteur.
 # `mouth_open` : correctif d'ouverture de bouche, PILOTÉ par la rotation de l'os `jaw` (skeleton.attach_mouth_driver), 0 = fermée, 1 = ouverte à 30°.
+# Commandes « fines » (par côté, roulement des lèvres, glissement de la bouche) : sous-panneau à part dans l'interface ; elles servent surtout à la capture ARKit et à l'animation (voir face.ARKIT)
+FACE_COMMANDS_FINE = ("lip_roll_upper", "lip_roll_lower", "lower_lip_down_L", "lower_lip_down_R", "eye_wide_L", "eye_wide_R", "eye_squint_L", "eye_squint_R", "brow_down_L", "brow_down_R", "nose_wrinkle_L", "nose_wrinkle_R",
+                      "mouth_down_L", "mouth_down_R", "lip_stretch_L", "lip_stretch_R", "lips_press_L", "lips_press_R", "upper_lip_raise_L", "upper_lip_raise_R", "cheek_raise_L", "cheek_raise_R",
+                      "brow_outer_up_L", "brow_outer_up_R", "mouth_shift_L", "mouth_shift_R")
 FACE_COMMANDS = ("mouth_open", "brow_up", "brow_down", "brow_inner_up", "smile_L", "smile_R", "cheek_puff", "lip_pucker", "nose_wrinkle", "mouth_down", "blink_L", "blink_R",
                  "eye_wide", "eye_squint", "brow_together", "upper_lip_raise", "lip_stretch", "lips_press", "chin_raise", "lower_lip_depress",
                  "cheek_raise", "nasolabial_deepen", "crows_feet", "smile_pull", "smile_duchenne",
-                 "forehead_wrinkles", "glabella_wrinkles", "nose_bridge_wrinkles", "nostril_flare", "dimpler_L", "dimpler_R")
+                 "forehead_wrinkles", "glabella_wrinkles", "nose_bridge_wrinkles", "nostril_flare", "dimpler_L", "dimpler_R",
+                 # Lot « visage complet » (tools/build_face_lips.py) : roulement des lèvres, commandes PAR CÔTÉ (partitions de l'unité de commandes bilatérales : la somme L + R égale la commande d'origine) et glissement de la bouche
+                 "lip_roll_upper", "lip_roll_lower",
+                 "lower_lip_down_L", "lower_lip_down_R", "eye_wide_L", "eye_wide_R", "eye_squint_L", "eye_squint_R", "brow_down_L", "brow_down_R", "nose_wrinkle_L", "nose_wrinkle_R",
+                 "mouth_down_L", "mouth_down_R", "lip_stretch_L", "lip_stretch_R", "lips_press_L", "lips_press_R", "upper_lip_raise_L", "upper_lip_raise_R", "cheek_raise_L", "cheek_raise_R",
+                 "brow_outer_up_L", "brow_outer_up_R", "mouth_shift_L", "mouth_shift_R")
 # Commandes pilotes (lot visage) : libellés de l'interface (`mouth_open` n'est pas affichée : elle est pilotée par la mâchoire). Amplitudes : voir `extension/data/face_reference.json` et `mesh["hl_face_layers"]`.
 FACE_COMMAND_LABELS = {"brow_up": "Sourcils levés", "brow_down": "Sourcils froncés", "brow_inner_up": "Sourcils : intérieur levé", "smile_L": "Sourire gauche", "smile_R": "Sourire droit",
                        "cheek_puff": "Joues gonflées", "lip_pucker": "Lèvres en avant", "nose_wrinkle": "Nez plissé", "mouth_down": "Commissures abaissées", "blink_L": "Clignement gauche", "blink_R": "Clignement droit",
@@ -80,7 +89,15 @@ FACE_COMMAND_LABELS = {"brow_up": "Sourcils levés", "brow_down": "Sourcils fron
                        "lip_stretch": "Lèvres étirées", "lips_press": "Lèvres serrées", "chin_raise": "Menton relevé", "lower_lip_depress": "Lèvre inférieure abaissée",
                        "cheek_raise": "Joues remontées (pommettes)", "nasolabial_deepen": "Sillon naso-génien creusé", "crows_feet": "Pattes d'oie", "smile_pull": "Commissures tirées vers l'oreille", "smile_duchenne": "Sourire (intensité unique)",
                        "forehead_wrinkles": "Rides du front", "glabella_wrinkles": "Rides entre les sourcils", "nose_bridge_wrinkles": "Plis du nez", "nostril_flare": "Narines dilatées",
-                       "dimpler_L": "Fossette gauche (AU14)", "dimpler_R": "Fossette droite (AU14)"}
+                       "dimpler_L": "Fossette gauche (AU14)", "dimpler_R": "Fossette droite (AU14)",
+                       "lip_roll_upper": "Lèvre supérieure roulée vers l'intérieur", "lip_roll_lower": "Lèvre inférieure roulée vers l'intérieur",
+                       "lower_lip_down_L": "Lèvre inférieure abaissée à gauche (AU16)", "lower_lip_down_R": "Lèvre inférieure abaissée à droite (AU16)",
+                       "eye_wide_L": "Œil gauche grand ouvert", "eye_wide_R": "Œil droit grand ouvert", "eye_squint_L": "Œil gauche plissé", "eye_squint_R": "Œil droit plissé",
+                       "brow_down_L": "Sourcil gauche froncé", "brow_down_R": "Sourcil droit froncé", "nose_wrinkle_L": "Narine gauche plissée", "nose_wrinkle_R": "Narine droite plissée",
+                       "mouth_down_L": "Commissure gauche abaissée", "mouth_down_R": "Commissure droite abaissée", "lip_stretch_L": "Lèvres étirées à gauche", "lip_stretch_R": "Lèvres étirées à droite",
+                       "lips_press_L": "Lèvres serrées à gauche", "lips_press_R": "Lèvres serrées à droite", "upper_lip_raise_L": "Lèvre supérieure relevée à gauche", "upper_lip_raise_R": "Lèvre supérieure relevée à droite",
+                       "cheek_raise_L": "Pommette gauche remontée", "cheek_raise_R": "Pommette droite remontée", "brow_outer_up_L": "Queue du sourcil gauche levée", "brow_outer_up_R": "Queue du sourcil droit levée",
+                       "mouth_shift_L": "Bouche glissée à gauche", "mouth_shift_R": "Bouche glissée à droite"}
 # Expressions prédéfinies : ÉCRITES PAR NOUS (D-34), combinaisons de commandes, non calibrées.
 FACE_PRESETS = {
     "neutre": {},

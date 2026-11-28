@@ -460,5 +460,161 @@
   0.0,
   0.0,
   1.0
+ ],
+ "lip_roll_upper": [
+  "Socket_79",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "lip_roll_lower": [
+  "Socket_80",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "lower_lip_down_L": [
+  "Socket_81",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "lower_lip_down_R": [
+  "Socket_82",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "eye_wide_L": [
+  "Socket_83",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "eye_wide_R": [
+  "Socket_84",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "eye_squint_L": [
+  "Socket_85",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "eye_squint_R": [
+  "Socket_86",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "brow_down_L": [
+  "Socket_87",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "brow_down_R": [
+  "Socket_88",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "nose_wrinkle_L": [
+  "Socket_89",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "nose_wrinkle_R": [
+  "Socket_90",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "mouth_down_L": [
+  "Socket_91",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "mouth_down_R": [
+  "Socket_92",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "lip_stretch_L": [
+  "Socket_93",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "lip_stretch_R": [
+  "Socket_94",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "lips_press_L": [
+  "Socket_95",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "lips_press_R": [
+  "Socket_96",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "upper_lip_raise_L": [
+  "Socket_97",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "upper_lip_raise_R": [
+  "Socket_98",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "cheek_raise_L": [
+  "Socket_99",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "cheek_raise_R": [
+  "Socket_100",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "brow_outer_up_L": [
+  "Socket_101",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "brow_outer_up_R": [
+  "Socket_102",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "mouth_shift_L": [
+  "Socket_103",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "mouth_shift_R": [
+  "Socket_104",
+  0.0,
+  0.0,
+  1.0
  ]
 }
