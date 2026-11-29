@@ -430,6 +430,7 @@ def _stop_import_job():
 @bpy.app.handlers.persistent
 def _stop_thumbnail_tasks(_unused=None):
     _stop_import_job()
+    retarget_ui.discard_preview()
     retarget_ui.cancel_thumbnails()
     thumbnails.cancel_library_revisions()
     if bpy.app.timers.is_registered(_poll_thumbnail_revision):

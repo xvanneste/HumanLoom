@@ -32,6 +32,8 @@ Un fichier existant garde son masque historique et l’ordre de ses modificateur
 - `extension/data/human_nodes.blend` et `extension/data/human_eyes.blend` : groupe de nœuds « HL Human » (77 entrées), maillage de base et yeux du corps natif (schéma 10), inclus dans Git ; l'ancien asset `realistic.blend` n'est plus dans le paquet (il reste sous `tools/data/` pour la migration de l'ancien moteur). Provenance et crédits dans `extension/CREDITS.md`.
 - `tools/` : constructeurs, diagnostics, migrations, validations et rendus de développement. Les prototypes de groom s'y trouvent également.
 - `docs/groom.md` : utilisation du groom intégré, vérifications et limites.
+- `docs/construction-des-assets.md` : pourquoi les assets ne sont pas reconstructibles automatiquement (ordre des étapes introuvable) et ce qu'il faudrait.
+- `AUDIT_PREPARATION.md` : dossier d'audit externe (périmètre, commandes rejouables, limites connues, ce qui n'a jamais été testé).
 - `docs/statut-scientifique-morphologie.md` : ce qui est transcrit, ajusté et vérifié dans les formes de morphologie (commandes artistiques, aucune calibration clinique).
 - `unreal/HumanReferenceStudy/` : configuration et scripts du projet d'étude des références Unreal.
 - Documents à la racine : audits, recherches, spécifications et plan d'implémentation.

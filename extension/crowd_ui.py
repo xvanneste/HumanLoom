@@ -4,10 +4,19 @@ import bpy
 from . import crowd, human
 
 
+def escape_pressed():
+    """Touche Échap enfoncée (Windows : état global du clavier) ; faux ailleurs. Le `execute` d'un opérateur bloque la boucle d'événements de Blender : l'API Python n'offre pas d'autre lecture du clavier pendant la génération. Limite : la touche est lue même si une autre fenêtre a le focus."""
+    try:
+        import ctypes
+        return bool(ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000)
+    except (AttributeError, OSError):
+        return False
+
+
 class HUMANLOOM_OT_crowd_generate(bpy.types.Operator):
     bl_idname = "humanloom.crowd_generate"
     bl_label = "Générer la foule"
-    bl_description = "Crée une foule figée (tirage à graine) : personnages, squelettes, trajets, animations de comportement. Une foule existante n'est pas modifiée"
+    bl_description = "Crée une foule figée (tirage à graine) : personnages, squelettes, trajets, animations de comportement. Une foule existante n'est pas modifiée. Maintenir Échap pendant la génération (Windows) l'annule sans rien conserver"
     bl_options = {"REGISTER", "UNDO"}
     count: bpy.props.IntProperty(name="Personnages", default=20, min=1, max=300)
     seed: bpy.props.IntProperty(name="Graine", default=1, min=0)
@@ -23,14 +32,21 @@ class HUMANLOOM_OT_crowd_generate(bpy.types.Operator):
     def execute(self, context):
         spec = crowd.default_spec(self.count, self.seed)
         spec["frames"] = self.frames
+        wm = context.window_manager
+        wm.progress_begin(0, self.count)
         try:
-            summary = crowd.generate(context, spec)
+            summary = crowd.generate(context, spec, cancel=lambda done, total: escape_pressed(), progress=lambda done, total: wm.progress_update(done))
+        except crowd.GenerationCancelled as error:
+            self.report({"WARNING"}, str(error))
+            return {"CANCELLED"}
         except crowd.CleanupError as error:
             self.report({"WARNING"}, str(error))
             return {"FINISHED"}
         except Exception as error:
             self.report({"ERROR"}, f"Génération de la foule interrompue : {error}")
             return {"CANCELLED"}
+        finally:
+            wm.progress_end()
         self.report({"INFO"}, f"{summary['personnages']} personnages ; distance minimale de diversité {summary['diversite'].get('distance_min', 0):.2f}.")
         if summary.get("diversite_non_garantie"):
             self.report({"WARNING"}, f"Diversité non garantie pour {len(summary['diversite_non_garantie'])} personnage(s) (aucun tirage assez différent en 50 essais) : élargissez les plages ou réduisez la distance minimale.")

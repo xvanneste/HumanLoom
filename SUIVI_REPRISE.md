@@ -687,3 +687,11 @@ Résultat chantier épaule I (28 nov. 2026) : os d'aisselle (I-a) et maillage de
 
 ## 29 nov. 2026 (ANI-028, fixtures de formats avec oracle)
 - tools/validate_import_formats_oracle.py : armature synthetique animee exportee en BVH, glTF et FBX, reimportee par Blender (avec et sans echelle 0,01 + rotation 90 deg X sur l'objet), lecture du noyau (read_action + FK) comparee a la pose evaluee par Blender (espace armature) : 0,000 mm sur 6 cas. Montre que la lecture est invariante aux transformations d'objet ; ne couvre pas des animations reelles de studio ni la conversion de referentiels (toujours refusee).
+
+## 29 nov. 2026 (ANI-023 apercu, ANI-022 Echap, INT-007 doc, notes)
+- ANI-023 : retarget_bpy.Preview.stop robuste (rig disparu : False sans exception), Preview.discard, retarget_ui.discard_preview appele par ui._stop_thumbnail_tasks (load_pre et unregister) ; test tools/validate_preview_lifecycle.py 6 criteres (avant : echec + exception).
+- ANI-022 : humanloom.crowd_generate annule par Echap (GetAsyncKeyState Windows, via cancel=) + barre de progression ; test avec Echap SIMULE tools/validate_crowd_escape.py (4 criteres) ; lecture reelle de la touche non testee.
+- INT-007 : docs/construction-des-assets.md ; NOTES_DE_VERSION_1.0.0-beta.md, README, AUDIT_PREPARATION.md mis a jour (masquage statique, jupe, Undo, residu, oracles, annulation de la foule).
+
+## 29 nov. 2026 : ETAT FINAL de la passe (worktree integration/beta, non commite)
+- Suite complete sur le worktree apres les derniers changements : 121/122 requis OK (groom_collision29 ignore ; controls/presets/surface_fix obsoletes). Resultat consigne dans AUDIT_PREPARATION.md.

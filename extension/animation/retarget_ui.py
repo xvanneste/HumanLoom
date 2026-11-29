@@ -380,6 +380,14 @@ def register():
     wm.hl_ret_scale = FloatProperty(name="Échelle", default=0.0, min=0.0, description="Échelle des translations du bassin (0 = rapport automatique des hauteurs de bassin)")
 
 
+def discard_preview():
+    """Avant un chargement de fichier ou une désactivation : l'aperçu en cours est terminé (pose et action restaurées tant que le rig existe) ; si le rig a disparu, l'aperçu est simplement oublié (ANI-023)."""
+    try:
+        return _preview.stop()
+    except (ReferenceError, RuntimeError):
+        return _preview.discard()
+
+
 def unregister():
     cancel_thumbnails()
     wm = bpy.types.WindowManager
@@ -389,4 +397,7 @@ def unregister():
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)
     if _preview.saved:
-        _preview.stop()
+        try:
+            _preview.stop()
+        except (ReferenceError, RuntimeError):
+            _preview.discard()

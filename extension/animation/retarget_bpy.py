@@ -283,6 +283,11 @@ class Preview:
     def __init__(self):
         self.saved = None
 
+    def discard(self):
+        """Oublie l'aperçu SANS rien restaurer (le fichier va être remplacé) ; retourne vrai s'il y en avait un."""
+        had, self.saved = self.saved is not None, None
+        return had
+
     def start(self, rig_object, action):
         if self.saved is not None:
             self.stop()
@@ -299,6 +304,12 @@ class Preview:
         if state is None:
             return False
         rig = state["rig"]
+        try:
+            valid = rig.name in bpy.data.objects and bpy.data.objects[rig.name] == rig  # l'objet peut avoir disparu (chargement d'un fichier, annulation, suppression) : ANI-023
+        except ReferenceError:
+            valid = False
+        if not valid:
+            return False
         if state["had_animation"]:
             rig.animation_data.action = state["action"]
             if state["action"] is not None and state["slot"] is not None:
