@@ -64,3 +64,19 @@ Depuis la racine du dépôt, dans un processus isolé :
 ```
 
 Utiliser la même commande pour les autres scripts. Les constructeurs recréent leur scène ; ne pas les exécuter dans une scène utilisateur à conserver. Les anciens prototypes `hair_prototype20.py`, `hair_nature21.py` et `hair_physics22.py` restent disponibles comme historique, sans remplacer les contrôles de l'intégration 0.15.
+
+## Résidu du solveur XPBD (29 nov. 2026, audit GRM-012)
+
+Le groupe natif « Hair Dynamics » expose une sortie « Residual Error » que Python ne peut pas lire sur un modificateur ; HumanLoom la copie dans l'attribut de courbe `hl_residual` de la copie LOCALE du groupe (`groom.expose_residual`) et `groom.residual_error(hair)` la lit à l'image évaluée (bouton **Lire le résidu du solveur** quand la physique XPBD est active). Unité non documentée par Blender : plus petit = contraintes mieux satisfaites. Mesures (une machine, une exécution, 40 guides, images 2/6/12 ; `tools/measure_groom_residual.py`) :
+
+| Zone | Sous-pas / itérations | Résidu (image 2, 6, 12) |
+| --- | --- | --- |
+| Cheveux | 8 / 1024 (défaut) | 0,44 ; 1,00 ; 1,11 |
+| Cheveux | 19 / 16 | 2,7 ; 4,9 ; 7,9 |
+| Cheveux | 19 / 1024 | 0,0073 ; 0,0086 ; 0,0085 |
+| Cheveux | 32 / 1024 | 0,0016 ; 0,0014 ; 0,0015 |
+| Sourcils | 8 / 1024 (défaut) | 5,7 ; 5,0 ; 3,5 |
+| Sourcils | 19 / 1024 | 0,66 ; 0,24 ; 0,52 |
+| Sourcils | 32 / 1024 | 0,047 ; 0,035 ; 0,043 |
+
+Lecture : le résidu baisse avec les itérations ET avec les sous-pas, y compris au-delà de 19 (le résidu seul ne montre pas la dégradation numérique évoquée par le manuel 5.2 au-delà de 20 sous-pas : elle n'est pas contredite, simplement pas visible par cette mesure) ; les sourcils, plus courts, ont un résidu plus élevé aux réglages par défaut. Le résidu n'est PAS un critère de validité physique (pas de seuil publié) : il ne dit pas si une coiffure est réaliste. Non fait : profils validés par grille de convergence et géométrie, tests de collision/replay.

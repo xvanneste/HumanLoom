@@ -267,6 +267,30 @@ def domain_warnings(cfg):
     return warnings
 
 
+def expose_residual(group):
+    """Le groupe natif « Hair Dynamics » a une sortie « Residual Error » que Python ne peut pas lire sur un modificateur ; elle est copiée dans l'attribut de courbe `hl_residual` de la géométrie (GRM-012). Idempotent ; ne touche que la copie LOCALE du groupe."""
+    if group.nodes.get('HL Résidu'):return True
+    out=next((n for n in group.nodes if n.bl_idname=='NodeGroupOutput'),None)
+    if out is None:return False
+    hair=next((l for l in group.links if l.to_node==out and l.to_socket.name=='Hair'),None)
+    res=next((l for l in group.links if l.to_node==out and l.to_socket.name=='Residual Error'),None)
+    if hair is None or res is None:return False
+    store=group.nodes.new('GeometryNodeStoreNamedAttribute');store.name='HL Résidu';store.data_type='FLOAT';store.domain='CURVE'
+    store.inputs['Name'].default_value='hl_residual'
+    group.links.new(hair.from_socket,store.inputs['Geometry']);group.links.new(res.from_socket,store.inputs['Value'])
+    group.links.new(store.outputs['Geometry'],out.inputs['Hair'])
+    return True
+
+
+def residual_error(hair):
+    """Résidu d'erreur du solveur XPBD de l'image évaluée (valeur maximale de l'attribut `hl_residual`), ou None si la simulation n'est pas active / pas évaluable."""
+    evaluated=hair.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    attribute=evaluated.data.attributes.get('hl_residual')
+    if attribute is None or len(attribute.data)==0:return None
+    values=np.array([item.value for item in attribute.data],float)
+    return float(values.max()) if np.isfinite(values).all() else None
+
+
 def render_warnings(scene):
     """Avertissements de rendu (GRM-019) : le shader Principled Hair BSDF n'existe que sous Cycles (manuel 5.2 : non pris en charge par EEVEE). Ne change jamais le moteur de la scène."""
     engine=scene.render.engine
@@ -331,7 +355,7 @@ def configure(hair,cfg):
     if cfg['physics']=='XPBD':
         # Run the native solver on guides, then interpolate on the deformed surface (order set by order_modifiers).
         inter=next(n for n in density.node_group.nodes if n.type=='GROUP');inter.inputs['Resting Surface'].default_value=False
-        set_input(dynamics,'Mode','Physics (Experimental)')
+        set_input(dynamics,'Mode','Physics (Experimental)');expose_residual(dynamics.node_group)
         for name,value,kind in [('Substeps',cfg['substeps'],None),('Constraint Steps',cfg['iterations'],None),('Bendiness',cfg['bendiness'],None),('Root Bendiness',cfg['root_bendiness'],None),('Stretchiness',0.,None),('Randomness',False,None),('Gravity',True,'NodeSocketBool'),('Surface Collision',cfg['collisions'],None)]:set_input(dynamics,name,value,kind)
     hair.hide_render=not cfg['visible'];hair.hide_set(not cfg['visible']);hair.update_tag()
 
@@ -625,6 +649,18 @@ class HL_OT_groom_import(bpy.types.Operator,ImportHelper):
         return {'FINISHED'}
 
 
+class HL_OT_groom_residual(bpy.types.Operator):
+    bl_idname='humanloom.groom_residual';bl_label='Lire le résidu du solveur';bl_description="Affiche le résidu d'erreur (« Residual Error ») du solveur XPBD natif à l'image courante ; sans unité documentée par Blender : plus petit = contraintes mieux satisfaites";bl_options={'REGISTER'}
+    @classmethod
+    def poll(cls,context):
+        body=body_from(context);return body is not None and find(body,body.hl_groom_region) is not None
+    def execute(self,context):
+        body=body_from(context);hair=find(body,body.hl_groom_region)
+        value=residual_error(hair)
+        if value is None:self.report({'WARNING'},'Aucun résidu : activez la physique XPBD, appliquez, puis lisez la timeline.');return {'CANCELLED'}
+        self.report({'INFO'},f'Résidu XPBD : {value:.4g} (image {context.scene.frame_current}).');return {'FINISHED'}
+
+
 class HL_PT_groom(bpy.types.Panel):
     bl_label='HumanLoom · Cheveux et pilosité';bl_space_type='VIEW_3D';bl_region_type='UI';bl_category='Humain';bl_parent_id='HUMANMODELING_PT_model'
     @classmethod
@@ -660,6 +696,7 @@ class HL_PT_groom(bpy.types.Panel):
         box.label(text='Actif : gravité XPBD' if mode=='Physics (Experimental)' else 'Actif : suivi du corps, sans gravité',icon='INFO')
         if cfg.physics=='XPBD':
             for line in domain_warnings(state(cfg)):box.label(text=line,icon='ERROR')
+            box.operator('humanloom.groom_residual',icon='INFO')
             for name in ('substeps','iterations','bendiness','root_bendiness','collisions'):box.prop(cfg,name)
             box.label(text='Revenir à la première image après changement')
             box.label(text='Puis lire la timeline pour calculer la chute')
@@ -672,7 +709,7 @@ class HL_PT_groom(bpy.types.Panel):
         row=layout.row(align=True);row.operator('humanloom.groom_export',text='Exporter réglages');row.operator('humanloom.groom_import',text='Importer réglages')
 
 
-CLASSES=(HL_GroomSettings,HL_OT_groom_build,HL_OT_groom_select,HL_OT_groom_apply,HL_OT_groom_density,HL_OT_groom_quality,HL_OT_groom_paint,HL_OT_groom_remove,HL_OT_groom_preset,HL_OT_groom_export,HL_OT_groom_import,HL_PT_groom)
+CLASSES=(HL_GroomSettings,HL_OT_groom_build,HL_OT_groom_select,HL_OT_groom_apply,HL_OT_groom_density,HL_OT_groom_quality,HL_OT_groom_paint,HL_OT_groom_remove,HL_OT_groom_preset,HL_OT_groom_export,HL_OT_groom_import,HL_OT_groom_residual,HL_PT_groom)
 
 
 def register():

@@ -977,6 +977,20 @@ def _refuse_active_cloth(bodies):
     if active:
         raise ValueError("La simulation de tissu est active sur %d robe(s) de la foule (%s) : désactivez-la (panneau Tissu) avant d'effacer ou de régénérer." % (len(active), ", ".join(active[:3])))
 
+class GenerationCancelled(ValueError):
+    """Génération de foule annulée (annulation demandée par l'appelant, par exemple Échap dans un opérateur modal) : la transaction est défaite, la scène est inchangée."""
+
+
+_HOOKS = {"cancel": None, "progress": None}  # fixés par `generate` pour la durée d'un appel
+
+
+def _step_hooks(done, total):
+    if _HOOKS["progress"] is not None:
+        _HOOKS["progress"](done, total)
+    if _HOOKS["cancel"] is not None and _HOOKS["cancel"](done, total):
+        raise GenerationCancelled(f"Génération de la foule annulée après {done} personnage(s) sur {total} ; rien n'a été conservé.")
+
+
 
 @_crowd_changes()
 def _replace(context, spec, members, prepared, positions, yaws, old_bodies, result):
@@ -1008,6 +1022,7 @@ def _replace(context, spec, members, prepared, positions, yaws, old_bodies, resu
         shared = {}
         candidate_bodies = []
         for i, member in enumerate(prepared):
+            _step_hooks(i, len(prepared))
             view.active_layer_collection = layer
             body = _make_body(context, spec, member, shared)
             candidate_bodies.append(body)
@@ -1111,8 +1126,16 @@ def preflight(spec):
     return estimate
 
 
-def generate(context, spec, replace=False):
-    """Crée la foule FIGÉE : tire, place, anime et enregistre (scène + objets). Refuse si une foule existe déjà et `replace` est faux. Retourne le résumé."""
+def generate(context, spec, replace=False, cancel=None, progress=None):
+    """Crée la foule FIGÉE : tire, place, anime et enregistre (scène + objets). Refuse si une foule existe déjà et `replace` est faux. Retourne le résumé. `cancel(fait, total)` : si elle retourne vrai entre deux personnages, la génération est annulée (`GenerationCancelled`) et la scène reste inchangée ; `progress(fait, total)` est appelée avant chaque personnage."""
+    _HOOKS.update(cancel=cancel, progress=progress)
+    try:
+        return _generate(context, spec, replace)
+    finally:
+        _HOOKS.update(cancel=None, progress=None)
+
+
+def _generate(context, spec, replace):
     _check_build_context(context)
     scene = context.scene
     if scene.get(KEY) and not replace:

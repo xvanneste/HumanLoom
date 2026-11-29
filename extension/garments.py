@@ -325,6 +325,27 @@ def _add_armature_modifiers(obj, body, rig, body_vertices=None):
 MAX_OFFSET_MM = 60.0
 
 
+def params_of(obj):
+    """Paramètres d'une pièce lus dans la scène, VALIDÉS (GRM-016) : un JSON absent, mal formé ou de mauvais type donne une ValueError explicite au lieu d'un KeyError/TypeError plus loin."""
+    raw = obj.get(PARAMS)
+    if not isinstance(raw, str):
+        raise ValueError(f"La pièce « {obj.name} » n'a pas de paramètres HumanLoom lisibles.")
+    try:
+        params = json.loads(raw)
+    except ValueError as error:
+        raise ValueError(f"Les paramètres de la pièce « {obj.name} » ne sont pas un JSON valide.") from error
+    if not isinstance(params, dict):
+        raise ValueError(f"Les paramètres de la pièce « {obj.name} » doivent être un objet.")
+    if "couleur" in params:
+        checked_color(params["couleur"])
+    if "decalage_mm" in params and (isinstance(params["decalage_mm"], bool) or not isinstance(params["decalage_mm"], (int, float)) or not math.isfinite(params["decalage_mm"])):
+        raise ValueError(f"Le décalage de la pièce « {obj.name} » est invalide.")
+    used = params.get("sommets_du_corps")
+    if used is not None and (not isinstance(used, list) or not all(type(v) is int and v >= 0 for v in used)):
+        raise ValueError(f"Les sommets du corps de la pièce « {obj.name} » sont invalides.")
+    return params
+
+
 def checked_color(color):
     """Couleur à trois composantes finies dans [0, 1] (GRM-016) : retourne un tuple de flottants ou lève ValueError."""
     try:
@@ -599,7 +620,7 @@ def update_garment(obj):
     """Recalcule les positions de la pièce d'après la morphologie ACTUELLE (topologie fixe, sommets du corps mémorisés). Retourne le nombre de sommets."""
     skin_mask.guard_garments([obj])
     body = obj.parent
-    params = json.loads(obj[PARAMS])
+    params = params_of(obj)
     if "robe" in params:  # la jupe n'est pas un sous-maillage du corps : on reconstruit la pièce (même clé, même couleur et même décalage)
         key, color, offset = obj[MARKER], params["couleur"], params["decalage_mm"]
         old = garments_of(body)
@@ -658,12 +679,12 @@ def color_of(obj):
         if shader is not None:
             return tuple(float(c) for c in shader.inputs["Base Color"].default_value[:3])
         return tuple(float(c) for c in material.diffuse_color[:3])
-    return tuple(float(c) for c in json.loads(obj[PARAMS])["couleur"])
+    return tuple(float(c) for c in params_of(obj)["couleur"])
 
 
 def set_color(obj, color):
     color = checked_color(color)
-    params = json.loads(obj[PARAMS])
+    params = params_of(obj)
     params["couleur"] = list(color)
     obj[PARAMS] = json.dumps(params, ensure_ascii=False)
     slot = obj.material_slots[0]
@@ -685,7 +706,7 @@ def outfit_of(body):
     pieces = []
     # GRM-001 : une pièce IMPORTÉE (marqueur `import_<nom>`, absente du registre procédural) n'est pas recréable depuis son nom : elle n'entre pas dans la tenue enregistrée (et n'est pas touchée par son chargement).
     for g in sorted((g for g in garments_of(body) if not g.get(IMPORT_MARKER)), key=lambda o: LAYERS[GARMENTS[o[MARKER]]["couche"]]):
-        params = json.loads(g[PARAMS])
+        params = params_of(g)
         pieces.append({"piece": g[MARKER], "couleur": list(color_of(g)), "decalage_mm": params["decalage_mm"]})
     return pieces
 
@@ -973,7 +994,7 @@ def hide_covered_skin(body, enabled=True):
 
 def fingerprint(obj):
     """Empreinte d'une pièce : clé, couleur, décalage, nombre de sommets et de faces (pour vérifier un rechargement)."""
-    params = json.loads(obj[PARAMS])
+    params = params_of(obj)
     return [obj[MARKER], [round(c, 4) for c in params["couleur"]], round(params["decalage_mm"], 3), len(obj.data.vertices), len(obj.data.polygons)]
 
 
