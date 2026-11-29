@@ -48,6 +48,15 @@ for body in members:
         if "Epinglage" in piece.vertex_groups:
             expected = body[crowd.OBJECT_KEY] in near
             check(f"POINT6 robe du personnage {body[crowd.OBJECT_KEY]} : tissu {'actif et cuit' if expected else 'inactif'}", cloth_sim.is_enabled(piece) == expected and (cloth_sim.BAKE_KEY in piece) == expected)
+settings_ok = True
+for body in members:
+    for piece in garments.garments_of(body):
+        modifier = cloth_sim._cloth_modifier(piece)
+        if modifier is not None:
+            group = modifier.node_group
+            values = {i.name: getattr(modifier.properties.inputs, i.identifier).value for i in group.interface.items_tree if i.item_type == "SOCKET" and i.in_out == "INPUT" and i.name in ("Substeps", "Constraint Steps")}
+            settings_ok &= values == {"Substeps": 19, "Constraint Steps": 30}
+check("POINT6 reglages de tissu des personnages en mouvement : 19 sous-pas, 30 iterations (corrige la jupe en paquet)", settings_ok)
 try:
     crowd.bake_near(scene, None if scene.camera is None else camera, distance_m=limit, frame_start=5, frame_end=5)
     refused = False

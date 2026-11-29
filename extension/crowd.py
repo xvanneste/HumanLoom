@@ -1296,7 +1296,10 @@ def auto_lod(scene, camera=None):
     return out
 
 
-def bake_near(scene, camera=None, distance_m=8.0, frame_start=None, frame_end=None):
+CROWD_CLOTH_SETTINGS = {"Substeps": 19, "Constraint Steps": 30}  # réglages de tissu des personnages EN MOUVEMENT : les défauts (5 sous-pas, 15 itérations) font s'effondrer la jupe d'un personnage en marche en un paquet froissé (planche du 28 nov. 2026) ; 19 = au plus le seuil conseillé par le manuel 5.2 (moins de 20)
+
+
+def bake_near(scene, camera=None, distance_m=8.0, frame_start=None, frame_end=None, settings=None):
     """Cuisson AUTOMATIQUE du tissu des personnages PROCHES de la caméra (point 6 de la v1.0) : pour chaque personnage à moins de `distance_m` de la caméra (à la première image de la plage) dont une robe/jupe épinglée est simulable, active le tissu natif puis cuit son cache emballé ;
     les lointains ne simulent pas (leur robe suit l'armature). Coût mesuré : 41 à 62 ms par robe et par image en direct, plus la durée de cuisson. Retourne {identifiant: [noms de pièces cuites]} ; un personnage qui échoue est consigné dans `erreurs` du résultat sous la clé -1 sans arrêter les autres."""
     from . import cloth_sim, garments
@@ -1318,7 +1321,7 @@ def bake_near(scene, camera=None, distance_m=8.0, frame_start=None, frame_end=No
                 continue
             try:
                 if not cloth_sim.is_enabled(piece):
-                    cloth_sim.enable(piece)
+                    cloth_sim.enable(piece, CROWD_CLOTH_SETTINGS if settings is None else settings)
                 cloth_sim.bake(piece, start, end)
                 done.append(piece.name)
             except (ValueError, RuntimeError) as error:
@@ -1333,6 +1336,43 @@ def bake_near(scene, camera=None, distance_m=8.0, frame_start=None, frame_end=No
 # --- élimination hors caméra (culling) -------------------------------------------------------------------------------------------------------------------------
 CULL_KEY = "humanloom_crowd_cull"
 CULL_PROPERTIES = ("hide_viewport", "hide_render")
+CULL_STATIC_KEY = "humanloom_crowd_cull_static"  # table {nom du corps: [[image début, image fin], …]} des intervalles masqués à la vue (masquage statique par gestionnaire)
+
+
+def apply_static_cull(scene, frame=None):
+    """Applique à l'image `frame` (courante par défaut) la table de masquage statique : seuls les objets dont l'état change sont modifiés (coût de basculement mesuré dans `docs/foule.md`). Retourne le nombre d'objets basculés."""
+    raw = scene.get(CULL_STATIC_KEY)
+    if not raw:
+        return 0
+    frame = scene.frame_current if frame is None else frame
+    try:
+        table = json.loads(raw)
+    except ValueError:
+        return 0
+    toggled = 0
+    for body in members_of(scene):
+        runs = table.get(body.name)
+        want = bool(runs) and any(a <= frame <= b for a, b in runs)
+        for obj in _body_family(body):
+            if obj.hide_viewport != want:
+                obj.hide_viewport = want
+                toggled += 1
+    return toggled
+
+
+@bpy.app.handlers.persistent
+def _static_cull_handler(scene, depsgraph=None):
+    apply_static_cull(scene)
+
+
+def install_static_cull_handler():
+    if _static_cull_handler not in bpy.app.handlers.frame_change_pre:
+        bpy.app.handlers.frame_change_pre.append(_static_cull_handler)
+
+
+def remove_static_cull_handler():
+    if _static_cull_handler in bpy.app.handlers.frame_change_pre:
+        bpy.app.handlers.frame_change_pre.remove(_static_cull_handler)
 
 
 def _body_family(body):
@@ -1392,6 +1432,8 @@ def uncull(scene):
             obj.hide_viewport = obj.hide_render = False
     if CULL_KEY in scene:
         del scene[CULL_KEY]
+    if CULL_STATIC_KEY in scene:
+        del scene[CULL_STATIC_KEY]
     return removed
 
 
@@ -1400,10 +1442,11 @@ def _sphere_corners(center, radius):
     return np.vstack([center[None, :], center[None, :] + offsets])
 
 
-def cull(scene, camera=None, margin=0.05, extra_m=2.0, viewport=True, render=True, frame_range=None):
+def cull(scene, camera=None, margin=0.05, extra_m=2.0, viewport=True, render=True, frame_range=None, static_viewport=False):
     """Élimination hors caméra : pour chaque image, un personnage dont la sphère englobante (rayon 1,1 m + `extra_m`, pour les ombres et reflets proches) est ENTIÈREMENT hors du champ de la caméra (marge normalisée `margin`)
     ou derrière elle est masqué (`hide_viewport` et/ou `hide_render`, clés CONSTANTES sur le corps et ses enfants). Blender n'évalue pas les objets masqués : le coût par image baisse avec le nombre de personnages
     hors champ. La caméra peut être animée. Le résultat est FIGÉ comme le reste de la foule : à refaire (ou `uncull`) si la caméra ou les trajets changent ; régénérer un personnage supprime ses clés de visibilité.
+    `static_viewport` : au lieu de clés animées de `hide_viewport` (qui N'évitent PAS l'évaluation : mesuré 281 ms contre 276 ms tous visibles à 40 personnages), la table de visibilité figée est appliquée en masquage STATIQUE par un gestionnaire de changement d'image (mesuré 145 ms, −47 %).
     Retourne {"personnages": n, "images": nombre d'images, "masques_par_image_moyen": ..., "jamais_visibles": [...], "toujours_visibles": n}."""
     from bpy_extras.object_utils import world_to_camera_view
     from mathutils import Vector
@@ -1438,7 +1481,7 @@ def cull(scene, camera=None, margin=0.05, extra_m=2.0, viewport=True, render=Tru
     finally:
         for obj, v, r in saved:
             obj.hide_viewport, obj.hide_render = v, r
-    props = [p for p in CULL_PROPERTIES if (p == "hide_viewport" and viewport) or (p == "hide_render" and render)]
+    props = [p for p in CULL_PROPERTIES if (p == "hide_viewport" and viewport and not static_viewport) or (p == "hide_render" and render)]
     keyframe = bpy.context.preferences.edit
     old = keyframe.keyframe_new_interpolation_type
     keyframe.keyframe_new_interpolation_type = "CONSTANT"
@@ -1459,6 +1502,26 @@ def cull(scene, camera=None, margin=0.05, extra_m=2.0, viewport=True, render=Tru
             changed += 1
     finally:
         keyframe.keyframe_new_interpolation_type = old
+    if static_viewport and viewport:
+        table = {}
+        for b in bodies:
+            states = hidden[b.name]
+            if not states.any():
+                continue
+            runs, k = [], 0
+            while k < len(frames):
+                if states[k]:
+                    j = k
+                    while j + 1 < len(frames) and states[j + 1]:
+                        j += 1
+                    runs.append([frames[k], frames[j]])
+                    k = j + 1
+                else:
+                    k += 1
+            table[b.name] = runs
+        scene[CULL_STATIC_KEY] = json.dumps(table)
+        install_static_cull_handler()
+        apply_static_cull(scene, original)
     scene.frame_set(original)
     never = [int(b[OBJECT_KEY]) for b in bodies if hidden[b.name].all()]
     summary = {"personnages": len(bodies), "images": len(frames), "masques_par_image_moyen": round(float(np.sum([h for h in hidden.values()], axis=0).mean()), 2), "jamais_visibles": never,

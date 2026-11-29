@@ -652,3 +652,16 @@ Résultat chantier épaule I (28 nov. 2026) : os d'aisselle (I-a) et maillage de
 ## 28 nov. 2026 (lot H, 1.0.0-beta ; worktree integration/beta)
 - Manifeste 1.0.0-beta, README, NOTES_DE_VERSION_1.0.0-beta.md (nouveautes, migration, limites), guide (encart), AUDIT_PREPARATION.md complete (empreintes, resultats). Suite complete : 113/114 requis OK (groom_collision29 ignore). validate_install : PASS, archive 21 730 736 octets (G:/hl_work/install/build, hors depot). Rien n'est installe dans la session Blender de l'utilisateur.
 - Non realise malgre la consigne : retroversion du bassin (bloque), squelette v4 (non necessaire pour le valgus, voir §19), validation visuelle utilisateur (veste/coude, tissu), SCI-008, ANI-026 (banc oracle), mouthRoll, UI interactive/Undo/Echap modal jamais testes.
+
+## 29 nov. 2026 (complements point 6, worktree integration/beta)
+- Planche cou/tibia (G:/hl_work/point5/planche_cou_tibia.png) : ecarts de 0 a 2 plis, pas de gain : options inactives.
+- Jupe en marche : cause = reglages de tissu (5/15 par defaut -> ecart moyen 38,4 mm ; 20/30 -> 9,2 mm) ; correction : crowd.CROWD_CLOTH_SETTINGS (19 sous-pas, 30 iterations) dans bake_near ; planche avant/apres relue (G:/hl_work/point6/planche_jupe_avant_apres.png) ; fichiers : extension/crowd.py, tools/diagnose_skirt_walk.py, tools/proto_crowd_robes_planche.py, tools/validate_crowd_bake_near.py.
+- Culling : un profilage cible (tools/profile_crowd_cull.py, 40 personnages) montre que les cles animees de hide_viewport ne retirent pas le cout (281 vs 276 ms) alors que le masquage statique du meme ensemble donne 145 ms (-47 %) ; correction possible (gestionnaire d'image) NON faite.
+
+## 29 nov. 2026 (culling statique par gestionnaire, worktree integration/beta)
+- extension/crowd.py (cull static_viewport, CULL_STATIC_KEY, apply_static_cull, handler frame_change_pre persistant, uncull retire la table), extension/crowd_ui.py (bouton en statique ; installation/retrait du gestionnaire), tools/validate_crowd_cull_static.py (9 criteres OK), tools/measure_crowd_cull.py, tools/profile_crowd_cull.py, docs/foule.md. Mesures : 40 personnages 267,6 -> 154,5 ms (-42 %) ; 100 personnages 667,8 -> 473,4 ms (-29 %), avec LOD 299,4 ms ; cout de basculement ~6 ms/image. Limite : table figee non mise a jour par la regeneration d'un personnage.
+
+## 29 nov. 2026 (ANI-026, SCI-008, worktree integration/beta)
+- ANI-026 PARTIEL : tools/validate_retarget_oracle.py : action ecrite (retarget_bpy.write_action) puis evaluee par Blender, comparee a la cinematique directe NumPy : 0,000 mm sur absolu, absolu+IK, delta, cou+tibia actifs (8 images, bones animes aleatoires). Oracle independant du noyau pour l'ecriture et la FK ; ne prouve pas la fidelite semantique, ni FBX/BVH/glTF.
+- SCI-008 PROFILE (tools/profile_anatomy_fit.py) : mesure 28,5 ms, ajustement waist_level 1,34 s pour 18 evaluations (75 ms par echantillon dont la mise a jour du graphe) ; aucune optimisation. Constat « jusqu'a 29 reconstructions » non retrouve (18 ici, 5 + dichotomie).
+- AUDIT_PREPARATION.md mis a jour (culling statique, jupe, ANI-026, SCI-008).

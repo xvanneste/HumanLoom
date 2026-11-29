@@ -119,7 +119,7 @@ class HUMANLOOM_OT_crowd_cull(bpy.types.Operator):
 
     def execute(self, context):
         try:
-            summary = crowd.cull(context.scene)
+            summary = crowd.cull(context.scene, static_viewport=True)
         except ValueError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
@@ -202,8 +202,12 @@ CLASSES = (HUMANLOOM_OT_crowd_generate, HUMANLOOM_OT_crowd_regenerate_member, HU
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
+    from . import crowd
+    crowd.install_static_cull_handler()  # persistant : réapplique le masquage statique après le chargement d'un fichier
 
 
 def unregister():
+    from . import crowd
+    crowd.remove_static_cull_handler()
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

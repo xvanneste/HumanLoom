@@ -56,6 +56,9 @@ summary = crowd.cull(scene, camera)
 hidden = [m for m in crowd.members_of(scene) if any(c.data_path == "hide_viewport" for c in crowd._location_curves(m).values())] if False else None
 row["resultat_elimination"] = {k: (v if isinstance(v, (int, float, str)) else str(v)[:120]) for k, v in (summary or {}).items()} if isinstance(summary, dict) else str(summary)[:200]
 row["avec_elimination_ms_mediane_pire"] = [round(v, 1) for v in evaluation_ms(scene, frames)]
+crowd.uncull(scene)
+crowd.cull(scene, camera, static_viewport=True)
+row["avec_masquage_statique_ms_mediane_pire"] = [round(v, 1) for v in evaluation_ms(scene, frames)]
 levels = crowd.auto_lod(scene)
 row["niveaux_lod"] = {str(k): sum(1 for v in levels.values() if v == k) for k in (0, 1, 2, 3)}
 row["elimination_et_lod_ms_mediane_pire"] = [round(v, 1) for v in evaluation_ms(scene, frames)]
