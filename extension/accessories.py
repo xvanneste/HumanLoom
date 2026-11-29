@@ -241,6 +241,18 @@ def _eye_centre_rig(body, armature, cage):
     return np.mean(centres, axis=0) if centres else centre
 
 
+def _midline_extreme(points, axis):
+    """Point extrême sur l'axe donné, ramené sur le plan de symétrie (x = 0). `argmax` choisit entre des sommets d'altitude égale (maillage symétrique : paires gauche/droite) selon le bruit des
+    flottants, ce qui déplaçait l'attache de plusieurs centimètres d'un calcul à l'autre (essai `validate_accessory_transforms`, cas « combinées » avec cage figée) : on prend la moyenne des
+    sommets à moins de 2 mm de l'extrême, avec x = 0."""
+    top = float(points[:, axis].max())
+    chosen = points[points[:, axis] > top - 0.002]
+    point = chosen.mean(axis=0)
+    point[0] = 0.0
+    point[axis] = top
+    return point
+
+
 def _frame_matrix(origin, x, y, z):
     return Matrix((*np.column_stack((x, y, z, origin)).tolist(), (0, 0, 0, 1)))
 
@@ -258,7 +270,7 @@ def _socket_frame_rig(body, armature, name):
     if name == "dos":
         z0 = bone.head_local.z
         band = cage[(np.abs(cage[:, 2] - z0) < 0.04) & (np.abs(cage[:, 0]) < 0.03)]
-        point = band[np.argmax(band[:, 1])]
+        point = _midline_extreme(band, 1)
         frame = _frame_matrix(point, (1.0, 0.0, 0.0), up, (0.0, 1.0, 0.0))
     elif name.startswith("epaule."):
         sign = 1.0 if name.endswith(".L") else -1.0
@@ -272,7 +284,7 @@ def _socket_frame_rig(body, armature, name):
         point = band[np.argmax(band[:, 0])]
         frame = _frame_matrix(point, (0.0, -1.0, 0.0), up, (1.0, 0.0, 0.0))
     elif name == "tete":
-        point = cage[np.argmax(cage[:, 2])]
+        point = _midline_extreme(cage, 2)
         frame = _frame_matrix(point, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), up)
     elif name == "visage":
         eye_height = _eye_centre_rig(body, armature, cage)[2]

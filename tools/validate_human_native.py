@@ -49,6 +49,7 @@ def evaluated(obj):
     return pts
 
 
+SYMMETRY = (json.loads((ROOT / "extension" / "data" / "human_symmetry.json").read_text(encoding="utf-8"))["deplacement_max_mm"] / 1000.0) if (ROOT / "extension" / "data" / "human_symmetry.json").is_file() else 0.0  # écart VOLONTAIRE natif/ancien moteur dû à la symétrisation (critère d'équivalence assoupli de cette valeur : raison dans human_symmetry.json)
 addon.register()
 live = human.read_sockets_from_group()
 assert {k: list(v) for k, v in live.items()} == {k: list(v) for k, v in human.sockets().items()}, \
@@ -97,7 +98,7 @@ for state in STATES:
         corrected[unfold["vertices"]] = True
     body_error = float(difference[~corrected].max())
     body_error_corrected = float(difference[corrected].max()) if corrected.any() else 0.0
-    unfold_limit = (unfold["deplacement_max_mm"] / 1000.0 + 2e-5) if unfold else 2e-5
+    unfold_limit = max((unfold["deplacement_max_mm"] / 1000.0 + 2e-5) if unfold else 2e-5, 2e-5 + SYMMETRY)
     eye_errors = []
     for attribute, name in (("eye_left", "Œil gauche"), ("eye_right", "Œil droit")):
         eye_errors.append(float(np.abs(evaluated(getattr(props, attribute)) - evaluated(legacy_eyes[name])).max()))
@@ -204,7 +205,7 @@ assert hasattr(bpy.types.Object, "humanloom")
 R["register_cycles"] = 3
 
 verdict = {
-    "corps natif = ancien moteur < 2e-5 m (hors sommets corrigés ; sur eux : <= déplacement déclaré)": R["equivalence"]["max_body_m"] < 2e-5 and R["equivalence"]["max_body_on_corrected_vertices_m"] <= R["equivalence"]["unfold_limit_m"],
+    "corps natif = ancien moteur < 2e-5 m (hors sommets corrigés ; sur eux : <= déplacement déclaré)": R["equivalence"]["max_body_m"] < 2e-5 + SYMMETRY and R["equivalence"]["max_body_on_corrected_vertices_m"] <= R["equivalence"]["unfold_limit_m"],
     "yeux natifs = anciens yeux < 2e-5 m": R["equivalence"]["max_eye_m"] < 2e-5,
     "rouvert sans extension identique (corps) < 1e-6 m": body_err < 1e-6 and not reopened["extension_loaded"],
     "rouvert sans extension identique (yeux) < 1e-6 m": eye_err < 1e-6,

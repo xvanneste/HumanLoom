@@ -51,7 +51,19 @@ def settings(context=None):
     entry = context.preferences.addons.get(ADDON_ID)
     if entry is None or not hasattr(entry.preferences, "library_dir"):
         return "", ""
-    return bpy.path.abspath(entry.preferences.library_dir), bpy.path.abspath(entry.preferences.cache_dir)
+    library = bpy.path.abspath(entry.preferences.library_dir)
+    return library or default_library_dir(), bpy.path.abspath(entry.preferences.cache_dir)
+
+
+def default_library_dir():
+    """Dossier utilisé quand aucun n'est défini dans les préférences (créé à la première importation) : l'utilisateur n'a pas à passer par les préférences pour importer."""
+    return str(Path(bpy.utils.user_resource("DATAFILES")) / "HumanLoom" / "Animations")
+
+
+def uses_default_library(context=None):
+    context = context or bpy.context
+    entry = context.preferences.addons.get(ADDON_ID)
+    return bool(entry is not None and hasattr(entry.preferences, "library_dir") and not bpy.path.abspath(entry.preferences.library_dir))
 
 
 def cache_directory(cache):
@@ -292,6 +304,33 @@ def poll_import():
     return None
 
 
+class HUMANLOOM_OT_animation_set_library(bpy.types.Operator):
+    bl_idname = "humanloom.animation_set_library"
+    bl_label = "Choisir le dossier de bibliothèque"
+    bl_description = "Ouvre un sélecteur de dossier : c'est là que vos animations importées seront rangées (aucun fichier source n'est modifié)"
+    directory: StringProperty(subtype="DIR_PATH")
+
+    def invoke(self, context, event):
+        library, _ = settings(context)
+        self.directory = library
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        entry = context.preferences.addons.get(ADDON_ID)
+        path = Path(self.directory)
+        if entry is None or not hasattr(entry.preferences, "library_dir"):
+            self.report({"ERROR"}, "Préférences de l'extension introuvables.")
+            return {"CANCELLED"}
+        if not self.directory or not path.is_dir():
+            self.report({"ERROR"}, "Choisissez un dossier existant.")
+            return {"CANCELLED"}
+        entry.preferences.library_dir = str(path)
+        _state["error"] = None
+        self.report({"INFO"}, f"Bibliothèque : {path}")
+        return {"FINISHED"}
+
+
 class HUMANLOOM_OT_animation_import(bpy.types.Operator, ImportHelper):
     bl_idname = "humanloom.animation_import"
     bl_label = "Importer des animations"
@@ -303,7 +342,12 @@ class HUMANLOOM_OT_animation_import(bpy.types.Operator, ImportHelper):
     def execute(self, context):
         library, _ = settings(context)
         if not library:
-            self.report({"ERROR"}, "Dossier de bibliothèque non défini (Préférences de l'extension).")
+            self.report({"ERROR"}, "Dossier de bibliothèque non défini : utilisez « Choisir le dossier de bibliothèque ».")
+            return {"CANCELLED"}
+        try:
+            Path(library).mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            self.report({"ERROR"}, f"Impossible de créer le dossier de bibliothèque : {error}")
             return {"CANCELLED"}
         if _state["thread"] is not None:
             self.report({"WARNING"}, "Un import est déjà en cours.")
@@ -369,9 +413,13 @@ class HUMANLOOM_PT_animation_library(bpy.types.Panel):
     def draw(self, context):
         layout, wm = self.layout, context.window_manager
         library, _ = settings(context)
-        if not library:
-            layout.label(text="Définissez votre dossier de bibliothèque", icon="ERROR")
-            layout.label(text="dans les préférences de l'extension.")
+        box = layout.box()
+        box.label(text="Dossier de bibliothèque :", icon="FILE_FOLDER")
+        box.label(text=("…" + library[-34:]) if len(library) > 35 else library or "(aucun)")
+        if uses_default_library(context):
+            box.label(text="(dossier par défaut, créé à l'import)")
+        box.operator("humanloom.animation_set_library", text="Choisir le dossier…", icon="FILEBROWSER")
+        box.label(text="Ex. : D:/Mes animations")
         layout.operator("humanloom.animation_refresh", icon="FILE_REFRESH")
         if _state["error"] and library:
             layout.label(text=_state["error"][:80], icon="ERROR")
@@ -385,16 +433,17 @@ class HUMANLOOM_PT_animation_library(bpy.types.Panel):
             HUMANLOOM_PT_animation_library.draw_grid(context, layout)
             layout.label(text=f"{_state.get('found', 0)} résultat(s)" + (f" (affichage limité à {RESULT_LIMIT})" if _state.get("found", 0) >= RESULT_LIMIT else ""))
             layout.operator("humanloom.animation_set_category", icon="OUTLINER_COLLECTION")
+        layout.label(text="Importer des animations (FBX, BVH, glTF, .blend) :")
         row = layout.row(align=True)
-        row.operator("humanloom.animation_import", text="Importer un fichier", icon="IMPORT").directory_mode = False
-        row.operator("humanloom.animation_import", text="Importer un dossier", icon="FILE_FOLDER").directory_mode = True
+        row.operator("humanloom.animation_import", text="Fichier", icon="IMPORT").directory_mode = False
+        row.operator("humanloom.animation_import", text="Dossier", icon="FILE_FOLDER").directory_mode = True
         if _state["import_message"]:
             layout.label(text=_state["import_message"][:120])
-        layout.label(text="Vos propres fichiers uniquement (licences : voir le guide).", icon="INFO")
+        layout.label(text="Vos fichiers uniquement (voir le guide).", icon="INFO")
 
 
 CLASSES = (HumanLoomAnimationPreferences, HL_AnimResult, HUMANLOOM_UL_animations, HUMANLOOM_OT_animation_refresh, HUMANLOOM_OT_animation_select, HUMANLOOM_OT_animation_page, HUMANLOOM_OT_animation_favorite,
-           HUMANLOOM_OT_animation_set_category, HUMANLOOM_OT_animation_import, HUMANLOOM_PT_animation_library)
+           HUMANLOOM_OT_animation_set_category, HUMANLOOM_OT_animation_set_library, HUMANLOOM_OT_animation_import, HUMANLOOM_PT_animation_library)
 
 
 def register():

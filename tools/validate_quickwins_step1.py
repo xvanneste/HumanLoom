@@ -109,8 +109,8 @@ def run(cls, **attrs):
     return cls.execute(fake, bpy.context), reports
 
 
-status, reports = run(groom.HL_OT_groom_preset, preset="SHORT")
-assert status == {"FINISHED"} and reports[0][0] == "INFO" and "Aucune zone ajoutée" in reports[0][1], reports
+status, reports = run(groom.HL_OT_groom_preset, preset="SHORT", replace=False)  # le champ `replace` (lot T1) : ce test vérifie l’ajout
+assert status == {"FINISHED"} and reports[0][0] == "INFO" and "Aucune zone" in reports[0][1], reports
 result["I-27"] = {"groom_preset_deja_present": reports}
 status, reports = run(addon.HUMANMODELING_OT_smooth)
 assert status == {"FINISHED"} and "déjà actif" in reports[0][1], reports

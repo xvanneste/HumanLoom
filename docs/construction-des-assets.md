@@ -1,6 +1,6 @@
 # Construction des assets : ce qui est retrouvable et ce qui ne l'est pas (audit INT-007)
 
-Constat de l'audit : le groupe `human_nodes.blend` (maillage de base, 278 couches de forme, 77 entrées) est le résultat d'une SUITE de scripts `tools/build_*` appliqués chacun à une copie du fichier précédent ; aucun orchestrateur ne la rejoue. Ce document dit précisément pourquoi un orchestrateur honnête n'a pas pu être écrit et ce qu'il faudrait.
+Constat de l'audit : le groupe `human_nodes.blend` (maillage de base, 278 couches de forme, 113 entrées) est le résultat d'une SUITE de scripts `tools/build_*` appliqués chacun à une copie du fichier précédent ; aucun orchestrateur ne la rejoue. Ce document dit précisément pourquoi un orchestrateur honnête n'a pas pu être écrit et ce qu'il faudrait.
 
 ## Ce qui existe (vérifié)
 - `tools/build_pipeline.py` + `tools/build_manifest.json` : étapes connues, entrées/sorties déclarées et empreintes SHA-256 des assets LIVRÉS (`--check`). Il garantit qu'un asset livré n'a pas changé ; il ne reconstruit rien.

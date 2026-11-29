@@ -233,6 +233,13 @@ def set_value(obj, name, value):
     keys.update_tag()
 
 
+def fingerprint_values(obj):
+    """Valeurs des réglages morphologiques (pour détecter un changement de morphologie sans mesurer la géométrie)."""
+    if not is_native(obj) or modifier_status(obj)[0] != "ok":
+        return []
+    return [round(float(getattr(obj.humanloom, name)), 5) for name in sorted(sockets())]
+
+
 def native_path(name):
     """Chemin de données natif d'une commande : l'entrée du modificateur (existe SANS l'extension, contrairement au chemin de la façade `humanloom.<nom>`)."""
     return f'modifiers["{MODIFIER_NAME}"].properties.inputs.{sockets()[name][0]}.value'

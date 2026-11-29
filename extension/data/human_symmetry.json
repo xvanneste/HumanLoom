@@ -1,0 +1,7 @@
+{
+ "raison": "Symétrisation des couches de forme du corps et du maillage de base (tools/build_symmetrize_layers.py) : retour du premier test humain (poitrine asymétrique à 15 ans). Le corps natif s'écarte donc VOLONTAIREMENT de l'ancien moteur (asymétrique) ; les tests d'équivalence natif/ancien moteur admettent cet écart déclaré.",
+ "deplacement_max_mm": 8.0,
+ "mesure": "mesure du premier essai (corps entier) : écart maximal 4,16 mm, borne 8 mm ; version tronc haut : à remesurer par validate_silhouettes (max < 3 mm, p95 < 1,5 mm sur les paires du thorax ; le code précédent donnait 4 mm au maximum)",
+ "sommets_non_appariables": "168 sommets sur la ligne médiane (auto-miroir) et 2 couples dont le jumeau n'est pas réciproque sont laissés inchangés",
+ "zone": "tronc haut seulement (sommets des os spine*, au-dessus de 0,62 de la stature) : symétriser tout le corps déplaçait aussi bras et jambes et faisait passer à la limite les tests de vêtements"
+}

@@ -104,9 +104,9 @@
  "empreintes_sha256": {
   "extension/data/human_eyes.blend": "325dab1a240042f60ff7056a31c08f3fd00407a21cdc46a7898b86bd1ab27d18",
   "extension/data/human_jaw_weights.npz": "db7d5d57e968a4b2e3605439a31d02f9bd215a54d5882d97f13d75044ca1ee24",
-  "extension/data/human_nodes.blend": "af2cc99cdeb79b78d51dca4ba84911b4b634d6b1a5af3741b883665ea31f3663",
+  "extension/data/human_nodes.blend": "017e1141019ec5e211c5deb5f256f3f2e15ff3b7a877b1c26f9897fff62169be",
   "extension/data/human_rig_anchors.json": "cdc199d28ae2f8c54353d333da8aeb7f79712f0aa217776128a1cd783e6bd9ed",
   "extension/data/human_rig_weights.npz": "0233628493c03b18990e542497fd1a6274a53ebe77b4314141425de080579d4e",
-  "extension/data/human_sockets.json": "216ac2016ab2960163e5b82e0bb0fac19399a5dee876aa1fbb1ae281d41ff99d"
+  "extension/data/human_sockets.json": "23b91c48c3c5729d204c195f4d629ef105e19912d78d0b87bcd08229722c27ed"
  }
 }

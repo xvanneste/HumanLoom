@@ -32,25 +32,65 @@ class HUMANLOOM_OT_crowd_generate(bpy.types.Operator):
     def execute(self, context):
         spec = crowd.default_spec(self.count, self.seed)
         spec["frames"] = self.frames
-        wm = context.window_manager
-        wm.progress_begin(0, self.count)
-        try:
-            summary = crowd.generate(context, spec, cancel=lambda done, total: escape_pressed(), progress=lambda done, total: wm.progress_update(done))
-        except crowd.GenerationCancelled as error:
-            self.report({"WARNING"}, str(error))
-            return {"CANCELLED"}
-        except crowd.CleanupError as error:
-            self.report({"WARNING"}, str(error))
-            return {"FINISHED"}
-        except Exception as error:
-            self.report({"ERROR"}, f"Génération de la foule interrompue : {error}")
-            return {"CANCELLED"}
-        finally:
-            wm.progress_end()
-        self.report({"INFO"}, f"{summary['personnages']} personnages ; distance minimale de diversité {summary['diversite'].get('distance_min', 0):.2f}.")
-        if summary.get("diversite_non_garantie"):
-            self.report({"WARNING"}, f"Diversité non garantie pour {len(summary['diversite_non_garantie'])} personnage(s) (aucun tirage assez différent en 50 essais) : élargissez les plages ou réduisez la distance minimale.")
+        return run_generation(self, context, spec)
+
+
+QUALITIES = (
+    ("APERCU", "Aperçu", "Rapide : 120 images, niveaux de détail proches (6 m / 18 m / 40 m)"),
+    ("STANDARD", "Standard", "Valeurs par défaut : 240 images, niveaux de détail 12 m / 30 m / 60 m"),
+    ("ELEVEE", "Élevée", "480 images, niveaux de détail éloignés (20 m / 45 m / 90 m) : plus lourd"),
+)
+QUALITY_SETTINGS = {"APERCU": (120, 6.0, 18.0, 40.0), "STANDARD": (240, 12.0, 30.0, 60.0), "ELEVEE": (480, 20.0, 45.0, 90.0)}
+QUICK_MAX = 100  # mesuré en processus isolé jusqu'à 100 personnages (docs/foule.md)
+
+
+def quick_spec(count, zone, quality, seed):
+    """Spec du parcours rapide : toutes les autres valeurs gardent leurs défauts sûrs de `crowd.default_spec` ; aucun tirage caché (graine explicite)."""
+    spec = crowd.default_spec(count, seed)
+    half = float(zone) / 2.0
+    spec["area"] = [-half, -half, half, half]
+    frames, near, mid, far = QUALITY_SETTINGS[quality]
+    spec["frames"] = frames
+    spec["lod"] = {"near_m": near, "mid_m": mid, "far_m": far}
+    return spec
+
+
+def run_generation(operator, context, spec):
+    wm = context.window_manager
+    wm.progress_begin(0, spec["count"])
+    try:
+        summary = crowd.generate(context, spec, cancel=lambda done, total: escape_pressed(), progress=lambda done, total: wm.progress_update(done))
+    except crowd.GenerationCancelled as error:
+        operator.report({"WARNING"}, str(error))
+        return {"CANCELLED"}
+    except crowd.CleanupError as error:
+        operator.report({"WARNING"}, str(error))
         return {"FINISHED"}
+    except Exception as error:
+        operator.report({"ERROR"}, f"Génération de la foule interrompue : {error}")
+        return {"CANCELLED"}
+    finally:
+        wm.progress_end()
+    operator.report({"INFO"}, f"{summary['personnages']} personnages ; distance minimale de diversité {summary['diversite'].get('distance_min', 0):.2f}.")
+    if summary.get("diversite_non_garantie"):
+        operator.report({"WARNING"}, f"Diversité non garantie pour {len(summary['diversite_non_garantie'])} personnage(s) (aucun tirage assez différent en 50 essais) : élargissez les plages ou réduisez la distance minimale.")
+    return {"FINISHED"}
+
+
+class HUMANLOOM_OT_crowd_quick(bpy.types.Operator):
+    bl_idname = "humanloom.crowd_quick"
+    bl_label = "Générer la foule"
+    bl_description = "Foule rapide : nombre, zone et qualité (le reste garde ses valeurs sûres ; graine dans « Avancé »). Maintenir Échap pendant la génération (Windows) l'annule"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return not context.scene.get(crowd.KEY)
+
+    def execute(self, context):
+        scene = context.scene
+        spec = quick_spec(scene.hl_crowd_count, scene.hl_crowd_zone, scene.hl_crowd_quality, scene.hl_crowd_seed)
+        return run_generation(self, context, spec)
 
 
 class HUMANLOOM_OT_crowd_regenerate_member(bpy.types.Operator):
@@ -183,7 +223,8 @@ class HUMANLOOM_OT_crowd_clear(bpy.types.Operator):
 
 
 class HUMANLOOM_PT_crowd(bpy.types.Panel):
-    bl_label = "Foule"
+    bl_label = "Foule rapide"
+    bl_idname = "HUMANLOOM_PT_crowd"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = "Humain"
@@ -191,33 +232,60 @@ class HUMANLOOM_PT_crowd(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
-        loaded = crowd.load(context.scene)
+        scene = context.scene
+        loaded = crowd.load(scene)
         if loaded is None:
             layout.label(text="Aucune foule.", icon="INFO")
-            layout.operator("humanloom.crowd_generate", icon="COMMUNITY")
+            layout.prop(scene, "hl_crowd_count", text="Personnages")
+            layout.prop(scene, "hl_crowd_zone", text="Zone (m)")
+            layout.prop(scene, "hl_crowd_quality", text="Qualité")
+            layout.operator("humanloom.crowd_quick", icon="COMMUNITY")
             return
         spec, members = loaded
-        layout.label(text=f"{len(members)} personnages figés (graine {spec['seed']}, régénération {spec.get('regeneration', 0)})", icon="CHECKMARK")
+        layout.label(text=f"{len(members)} personnages (graine {spec['seed']})", icon="CHECKMARK")
         counts = {}
         for member in members:
             counts[member["behavior"]] = counts.get(member["behavior"], 0) + 1
         layout.label(text=" ; ".join(f"{k} {v}" for k, v in sorted(counts.items())))
-        layout.operator("humanloom.crowd_regenerate_member", icon="FILE_REFRESH")
-        layout.operator("humanloom.crowd_lod", icon="MOD_DECIM")
-        row = layout.row(align=True)
-        row.operator("humanloom.crowd_cull", icon="HIDE_ON")
-        row.operator("humanloom.crowd_uncull", icon="HIDE_OFF")
         row = layout.row(align=True)
         row.operator("humanloom.crowd_regenerate_all", icon="FILE_REFRESH")
         row.operator("humanloom.crowd_clear", icon="TRASH")
 
 
-CLASSES = (HUMANLOOM_OT_crowd_generate, HUMANLOOM_OT_crowd_regenerate_member, HUMANLOOM_OT_crowd_regenerate_all, HUMANLOOM_OT_crowd_lod, HUMANLOOM_OT_crowd_cull, HUMANLOOM_OT_crowd_uncull, HUMANLOOM_OT_crowd_clear, HUMANLOOM_PT_crowd)
+class HUMANLOOM_PT_crowd_advanced(bpy.types.Panel):
+    bl_label = "Avancé"
+    bl_idname = "HUMANLOOM_PT_crowd_advanced"
+    bl_parent_id = "HUMANLOOM_PT_crowd"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Humain"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
+        loaded = crowd.load(scene)
+        if loaded is None:
+            layout.prop(scene, "hl_crowd_seed", text="Graine")
+            layout.operator("humanloom.crowd_generate", text="Générer avec toutes les options…", icon="PREFERENCES")
+            return
+        layout.operator("humanloom.crowd_regenerate_member", icon="FILE_REFRESH")
+        layout.operator("humanloom.crowd_lod", icon="MOD_DECIM")
+        row = layout.row(align=True)
+        row.operator("humanloom.crowd_cull", icon="HIDE_ON")
+        row.operator("humanloom.crowd_uncull", icon="HIDE_OFF")
+
+
+CLASSES = (HUMANLOOM_OT_crowd_generate, HUMANLOOM_OT_crowd_regenerate_member, HUMANLOOM_OT_crowd_regenerate_all, HUMANLOOM_OT_crowd_lod, HUMANLOOM_OT_crowd_cull, HUMANLOOM_OT_crowd_uncull, HUMANLOOM_OT_crowd_clear, HUMANLOOM_OT_crowd_quick, HUMANLOOM_PT_crowd, HUMANLOOM_PT_crowd_advanced)
 
 
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
+    bpy.types.Scene.hl_crowd_count = bpy.props.IntProperty(name="Personnages", description="Nombre de personnages de la foule rapide", default=20, min=1, max=QUICK_MAX)
+    bpy.types.Scene.hl_crowd_zone = bpy.props.FloatProperty(name="Zone (m)", description="Côté du carré où les personnages évoluent, en mètres", default=24.0, min=6.0, max=200.0, unit="LENGTH")
+    bpy.types.Scene.hl_crowd_quality = bpy.props.EnumProperty(name="Qualité", description="Durée de l'animation et distances des niveaux de détail", items=QUALITIES, default="STANDARD")
+    bpy.types.Scene.hl_crowd_seed = bpy.props.IntProperty(name="Graine", description="Même graine = même foule (aucun tirage caché)", default=1, min=0)
     from . import crowd
     crowd.install_static_cull_handler()  # persistant : réapplique le masquage statique après le chargement d'un fichier
 
@@ -225,5 +293,8 @@ def register():
 def unregister():
     from . import crowd
     crowd.remove_static_cull_handler()
+    for name in ("hl_crowd_count", "hl_crowd_zone", "hl_crowd_quality", "hl_crowd_seed"):
+        if hasattr(bpy.types.Scene, name):
+            delattr(bpy.types.Scene, name)
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

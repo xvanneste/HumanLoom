@@ -3,6 +3,8 @@
 from pathlib import Path
 import random
 
+import json
+
 import bpy
 import bmesh
 from bpy_extras.io_utils import ExportHelper, ImportHelper
@@ -10,7 +12,7 @@ from bpy_extras.io_utils import ExportHelper, ImportHelper
 from . import anatomy, landmark_sets, character_presets, measurements, geometry_quality, surface_fix, body_profiles, age_shapes, skin_relief, groom, human
 from . import accessories_ui, cloth_ui, crowd, crowd_ui, garments, garments_ui
 from .animation import ui as animation_ui
-from .proportions import BASE_ID, BODY_CONTROLS, FAT_CONTROLS, MUSCLE_CONTROLS, FACE_CONTROLS, CONTROLS, CURRENT_SCHEMA, FACE_COMMANDS, FACE_COMMANDS_FINE, FACE_COMMAND_LABELS, FACE_PRESETS, bind_control, property_name
+from .proportions import CHEST_CONTROLS, BASE_ID, BODY_CONTROLS, FAT_CONTROLS, MUSCLE_CONTROLS, FACE_CONTROLS, CONTROLS, CURRENT_SCHEMA, FACE_COMMANDS, FACE_COMMANDS_FINE, FACE_COMMAND_LABELS, FACE_PRESETS, bind_control, property_name
 
 # Ancien moteur (schéma 9) : l'asset n'est plus livré dans le paquet (lot 5) ; il n'existe que dans le dépôt, sous tools/data.
 # Dans une extension installée, il est absent : `human_modeling.create` refuse alors de créer un humain de l'ancien moteur.
@@ -89,6 +91,33 @@ class HUMANMODELING_OT_create(bpy.types.Operator):
         body.select_set(True)
         context.view_layer.objects.active = body
         return {"FINISHED"}
+
+
+def _height_signature(body):
+    """Ce dont dépend la taille : l'échelle de l'objet et la morphologie (empreinte des réglages)."""
+    return json.dumps([round(v, 6) for v in body.scale] + [human.fingerprint_values(body)])
+
+
+def _get_height(self):
+    """Taille MESURÉE du personnage (mètres de la scène), mise en cache tant que l'échelle et la morphologie ne changent pas (une mesure coûte ≈ 30 ms : pas à chaque redessin du panneau)."""
+    signature = _height_signature(self)
+    if self.get("hl_height_signature") != signature or "hl_height_cache" not in self:
+        try:
+            value = measurements.measure(self, bpy.context)["height_m"] / bpy.context.scene.unit_settings.scale_length
+        except (ValueError, RuntimeError):
+            return float(self.get("hl_height_cache", 1.7))
+        self["hl_height_cache"], self["hl_height_signature"] = float(value), signature
+    return float(self["hl_height_cache"])
+
+
+def _set_height(self, value):
+    try:
+        current = measurements.measure(self, bpy.context)["height_m"]
+    except (ValueError, RuntimeError):
+        return
+    if current > 0 and value > 0:
+        self.scale = tuple(c * value * bpy.context.scene.unit_settings.scale_length / current for c in self.scale)
+        self["hl_height_cache"], self["hl_height_signature"] = float(value), _height_signature(self)
 
 
 class HUMANMODELING_OT_height(bpy.types.Operator):
@@ -410,7 +439,7 @@ class HUMANMODELING_PT_model(bpy.types.Panel):
                 if state == "renamed":
                     box.operator(human.HUMANLOOM_OT_repair_modifier.bl_idname, icon="TOOL_SETTINGS")
             elif body.animation_data is not None:
-                layout.operator(human.HUMANLOOM_OT_facade_animation_to_native.bl_idname, icon="DRIVER")
+                layout.operator(human.HUMANLOOM_OT_facade_animation_to_native.bl_idname, text="Animation indépendante", icon="DRIVER")
         if body and (human.is_native(body) or body.data.shape_keys):
             if human.has_control(body, "sex"):
                 human.draw_control(layout, body, "sex", "Morphologie")
@@ -420,7 +449,7 @@ class HUMANMODELING_PT_model(bpy.types.Panel):
                 right = row.row()
                 right.alignment = "RIGHT"
                 right.label(text="Masculine")
-            layout.operator(HUMANMODELING_OT_height.bl_idname)
+            layout.prop(body, "hl_height", text="Taille")  # curseur direct (l'ancien bouton ouvrait une fenêtre avec un seul curseur)
             surface = body.modifiers.get(SURFACE_MODIFIER)
             if surface:
                 layout.prop(surface, "levels", text="Subdivision")
@@ -480,8 +509,14 @@ class HUMANMODELING_OT_body_profile(bpy.types.Operator):
                 human.set_value(body, identifier, 0.)
         for identifier, _ in MUSCLE_CONTROLS:
             human.set_value(body, identifier, muscle if identifier == "muscles" else max(muscle,0.) if identifier == "muscle_definition" else 0.)
+        if human.is_native(body) and human.has_control(body, "abs_definition"):
+            human.set_value(body, "abs_definition", 0.)
         human.set_value(body, "whole_body", body_profiles.WHOLE_BODY[self.profile])
+        if human.is_native(body) and human.has_control(body, "adiposity"):  # la colonne « volumes adipeux » du profil n'était lue que par l'ancien moteur : sur un corps natif les silhouettes ne changeaient que de quelques centimètres (retour du premier test humain)
+            human.set_value(body, "adiposity", body_profiles.ADIPOSITY_SHARE * fat)
         human.touch(body)
+        label = body_profiles.PROFILES[self.profile][0]
+        self.report({"INFO"}, f"Silhouette « {label} » appliquée : corpulence {human.get_value(body, 'whole_body'):+.2f}, adiposité {human.get_value(body, 'adiposity'):+.2f}, musculature {human.get_value(body, 'muscles'):+.2f}.")
         return {"FINISHED"}
 
 
@@ -521,6 +556,8 @@ class HUMANMODELING_PT_muscles(bpy.types.Panel):
         for identifier, label in MUSCLE_CONTROLS:
             if human.has_control(body, identifier):
                 human.draw_control(self.layout, body, identifier, label)
+        if human.is_native(body) and human.has_control(body, "abs_definition"):
+            human.draw_control(self.layout, body, "abs_definition", "Définition abdominale")
 
 
 class HUMANMODELING_OT_age_reference(bpy.types.Operator):
@@ -565,6 +602,29 @@ class HUMANMODELING_OT_calibrate_age_height(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class HUMANMODELING_PT_chest(bpy.types.Panel):
+    bl_label = "Poitrine et cage thoracique"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Humain"
+    bl_parent_id = "HUMANMODELING_PT_model"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    @classmethod
+    def poll(cls, context):
+        body = active_body(context)
+        return body is not None and human.is_native(body) and human.has_control(body, "breast_volume")
+
+    def draw(self, context):
+        body = active_body(context)
+        layout = self.layout
+        layout.label(text="Poitrine (commandes artistiques)")
+        for identifier, label in CHEST_CONTROLS[:-1]:
+            human.draw_control(layout, body, identifier, label)
+        layout.separator()
+        human.draw_control(layout, body, CHEST_CONTROLS[-1][0], CHEST_CONTROLS[-1][1])
+
+
 class HUMANMODELING_PT_age(bpy.types.Panel):
     bl_label = "Âge · formes de référence"
     bl_space_type = "VIEW_3D"
@@ -583,7 +643,7 @@ class HUMANMODELING_PT_age(bpy.types.Panel):
         for index, label in enumerate(("5 ans", "15 ans", "30 ans", "75 ans")):
             row.operator(HUMANMODELING_OT_age_reference.bl_idname, text=label).stage = index
         human.draw_control(self.layout, body, "age", "Transition")
-        self.layout.label(text="Interpolation de formes · amplitude artistique")
+        self.layout.label(text="Formes interpolées (artistique)")
         row=self.layout.row(align=True)
         row.operator(HUMANMODELING_OT_calibrate_age_height.bl_idname,text="Stature source F").sex="F"
         row.operator(HUMANMODELING_OT_calibrate_age_height.bl_idname,text="Stature source M").sex="M"
@@ -1185,6 +1245,7 @@ CLASSES = (
     HUMANMODELING_PT_fat,
     HUMANMODELING_PT_legacy_volumes,
     HUMANMODELING_PT_muscles,
+    HUMANMODELING_PT_chest,
     HUMANMODELING_PT_face,
     *FACE_GROUP_CLASSES,
     FACE_EXPRESSIONS_CLASS,
@@ -1201,6 +1262,7 @@ def draw_add_mesh(self, context):
 
 
 def register():
+    bpy.types.Object.hl_height = bpy.props.FloatProperty(name="Taille", unit="LENGTH", min=0.3, max=3.0, precision=3, get=_get_height, set=_set_height, description="Taille du personnage selon son axe vertical ; le corps et les yeux sont mis à l'échelle uniformément")
     bpy.types.Object.hm_landmark = bpy.props.EnumProperty(name="Repère anatomique", items=anatomy.LANDMARKS, default="waist_level")
     bpy.types.Object.hm_reference_group = bpy.props.EnumProperty(
         name="Groupe d’âge de référence", items=measurements.GROUPS, default="20_29",
@@ -1245,4 +1307,5 @@ def unregister():
     del bpy.types.Object.hm_reference_percentile
     del bpy.types.Object.hm_reference_sex
     del bpy.types.Object.hm_reference_group
+    del bpy.types.Object.hl_height
     del bpy.types.Object.hm_landmark

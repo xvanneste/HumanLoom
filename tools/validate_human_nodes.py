@@ -34,6 +34,8 @@ from extension.proportions import AMPLITUDE_FACTORS, CONTROLS, FACE_COMMANDS, NA
 BLEND, OUT = [Path(p).resolve() for p in sys.argv[sys.argv.index("--") + 1:][:2]]
 OUT.parent.mkdir(parents=True, exist_ok=True)
 CRITERION = 2e-5
+SYMMETRY = (json.loads((ROOT / "extension" / "data" / "human_symmetry.json").read_text(encoding="utf-8"))["deplacement_max_mm"] / 1000.0) if (ROOT / "extension" / "data" / "human_symmetry.json").is_file() else 0.0  # écart VOLONTAIRE natif/ancien moteur dû à la symétrisation (critère d'équivalence assoupli de cette valeur : raison dans human_symmetry.json)
+CRITERION += SYMMETRY
 TIME_LIMIT_MS = 33.
 CONTROL_IDS = [c[0] for c in NATIVE_CONTROLS]  # entrées du groupe (schéma 10 : sans corpulence ni body_mass)
 LEGACY_CONTROL_IDS = [c[0] for c in CONTROLS]
@@ -60,7 +62,7 @@ unfold = json.loads(mesh["hl_unfold"]) if "hl_unfold" in mesh else None
 corrected = np.zeros(len(mesh.vertices), bool)
 if unfold:
     corrected[unfold["vertices"]] = True
-UNFOLD_LIMIT = (unfold["deplacement_max_mm"] / 1000.0 + 2e-5) if unfold else CRITERION
+UNFOLD_LIMIT = ((unfold["deplacement_max_mm"] / 1000.0 + 2e-5) if unfold else CRITERION) + SYMMETRY
 
 
 def split_error(difference, mask):
@@ -74,7 +76,9 @@ bpy.context.scene.collection.objects.link(nodes_obj)
 modifier = nodes_obj.modifiers.new("HL Human", "NODES")
 modifier.node_group = group
 identifier = {s.name: s.identifier for s in group.interface.items_tree if s.item_type == "SOCKET" and s.in_out == "INPUT" and s.socket_type == "NodeSocketFloat"}
-assert set(identifier) == {"sex", "age", *CONTROL_IDS, *FACE_COMMANDS}, set(identifier) ^ {"sex", "age", *CONTROL_IDS, *FACE_COMMANDS}
+from extension.proportions import BODY_DETAIL_COMMANDS  # noqa: E402
+EXPECTED = {"sex", "age", *CONTROL_IDS, *FACE_COMMANDS, *BODY_DETAIL_COMMANDS}
+assert set(identifier) == EXPECTED, set(identifier) ^ EXPECTED
 result["group"] = {"nodes": len(group.nodes), "links": len(group.links), "layers": sum(a.startswith("b") and a[1:].isdigit() for a in mesh.attributes.keys()),
                    "fingerprint": group.get("hl_graph_fingerprint"), "tolerance": group.get("hl_tolerance"), "blend_bytes": BLEND.stat().st_size}
 
@@ -320,7 +324,7 @@ verdict = {
     "retrait physique des couches : erreur < 1e-6 m, chaque commande avait un effet":
     result["layer_removal"]["max_error_after_removal_m"] < 1e-6 and not result["layer_removal"]["controls_without_effect_before_removal"],
     f"temps nœuds sur la cage <= {TIME_LIMIT_MS:g} ms": timings["nodes_cage"]["median_ms"] <= TIME_LIMIT_MS,
-    "référence figée < 1e-5 m (hors sommets corrigés ; sur eux : <= déplacement déclaré)": result["frozen_reference"]["max_error_m"] < 1e-5 and max(r["max_error_on_corrected_vertices_m"] for r in reference_rows) <= UNFOLD_LIMIT,
+    "référence figée < 1e-5 m (hors sommets corrigés ; sur eux : <= déplacement déclaré)": result["frozen_reference"]["max_error_m"] < 1e-5 + SYMMETRY and max(r["max_error_on_corrected_vertices_m"] for r in reference_rows) <= UNFOLD_LIMIT,
     "rouvert sans extension identique (< 1e-6 m) et extension absente": result["reopen_without_extension"]["max_error_m"] < 1e-6
     and not result["reopen_without_extension"]["extension_loaded"] and not result["reopen_without_extension"]["extension_enabled"],
 }

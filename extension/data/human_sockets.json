@@ -616,5 +616,65 @@
   0.0,
   0.0,
   1.0
+ ],
+ "abs_definition": [
+  "Socket_105",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "breast_volume": [
+  "Socket_106",
+  0.0,
+  -1.0,
+  1.0
+ ],
+ "breast_height": [
+  "Socket_107",
+  0.0,
+  -1.0,
+  1.0
+ ],
+ "breast_spacing": [
+  "Socket_108",
+  0.0,
+  -1.0,
+  1.0
+ ],
+ "breast_projection": [
+  "Socket_109",
+  0.0,
+  -1.0,
+  1.0
+ ],
+ "breast_upper_fullness": [
+  "Socket_110",
+  0.0,
+  -1.0,
+  1.0
+ ],
+ "breast_lower_fullness": [
+  "Socket_111",
+  0.0,
+  -1.0,
+  1.0
+ ],
+ "breast_ptosis": [
+  "Socket_112",
+  0.0,
+  0.0,
+  1.0
+ ],
+ "breast_asymmetry": [
+  "Socket_113",
+  0.0,
+  -1.0,
+  1.0
+ ],
+ "ribcage_width": [
+  "Socket_114",
+  0.0,
+  -1.0,
+  1.0
  ]
 }

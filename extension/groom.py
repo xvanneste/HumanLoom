@@ -5,6 +5,7 @@ One editable groom per region and per character. Sculpted guides are preserved
 until the explicit reconstruction operator is invoked.
 """
 from pathlib import Path
+import hashlib
 import json,math
 import bpy
 import numpy as np
@@ -229,7 +230,7 @@ def make_positions(body,root,normals,region,cfg):
     return arrays
 
 
-FIELDS=('length','nature','variation','frizz','style','seed','guides','density','viewport','radius','color','roughness','grey','visible','physics','substeps','iterations','bendiness','root_bendiness','collisions')
+FIELDS=('length','nature','variation','frizz','style','seed','guides','density','viewport','radius','color','roughness','grey','visible','physics','substeps','iterations','bendiness','root_bendiness','collisions','amount')
 
 
 def state(settings):
@@ -237,8 +238,9 @@ def state(settings):
 
 
 def validate(cfg):
+    if isinstance(cfg,dict) and 'amount' not in cfg:cfg['amount']=1.0  # anciens réglages exportés avant l'intensité par zone
     if not isinstance(cfg,dict) or set(cfg)!=set(FIELDS):raise ValueError('Réglages de groom incomplets ou inconnus.')
-    bounds={'length':(.001,.45),'nature':(0,1),'variation':(0,.8),'frizz':(0,1),'seed':(0,2147483647),'guides':(20,3000),'density':(0,8000000),'viewport':(0,1),'radius':(.000005,.00015),'roughness':(.05,1),'grey':(0,1),'substeps':(1,32),'iterations':(16,32768),'bendiness':(0,1),'root_bendiness':(0,1)}
+    bounds={'length':(.001,.45),'nature':(0,1),'variation':(0,.8),'frizz':(0,1),'seed':(0,2147483647),'guides':(20,3000),'density':(0,8000000),'viewport':(0,1),'amount':(0,1),'radius':(.000005,.00015),'roughness':(.05,1),'grey':(0,1),'substeps':(1,32),'iterations':(16,32768),'bendiness':(0,1),'root_bendiness':(0,1)}
     for key,(lo,hi) in bounds.items():
         v=cfg[key]
         # Blender stores floats in single precision: a slider bound read back (0.8, 5e-6, 1.5e-4) differs from the double bound by up to ~6e-8 relative. Integers stay strict.
@@ -347,7 +349,7 @@ def order_modifiers(hair,physics):
 
 def configure(hair,cfg):
     density=hair.modifiers['HumanLoom · densité']
-    for name,value in (('Density',cfg['density']),('Viewport Amount',cfg['viewport']),('Seed',cfg['seed'])):set_input(density,name,value)
+    for name,value in (('Density',cfg['density']*cfg['amount']),('Viewport Amount',cfg['viewport']),('Seed',cfg['seed'])):set_input(density,name,value)
     dynamics=hair.modifiers['HumanLoom · suivi 5.2']
     set_input(dynamics,'Mode','Animation')
     order_modifiers(hair,cfg['physics'])
@@ -364,7 +366,7 @@ def appearance(hair,cfg):
     """Apply non-geometric settings without losing a sculpted strand."""
     validate(cfg)
     points=max(len(c.points) for c in hair.data.curves)
-    budget=(mask_area(hair)*cfg['density']+len(hair.data.curves))*points
+    budget=(mask_area(hair)*cfg['density']*cfg['amount']+len(hair.data.curves))*points
     if budget>40000000 or budget*cfg['viewport']>12000000:raise ValueError('Réduisez la densité ou la quantité en aperçu pour ce niveau de détail.')
     configure(hair,cfg)
     set_input(hair.modifiers['HumanLoom · profil'],'Radius',cfg['radius'])
@@ -394,7 +396,7 @@ def build(body,region,cfg):
     if not body.is_editable or not body.data.is_editable:raise ValueError('Le personnage doit être éditable.')
     if region not in LABELS:raise ValueError('Zone inconnue.')
     root,normals,uv,ids,bary,mask,area=sample(body,region,cfg['guides'],cfg['seed'])
-    estimate=(area*cfg['density']+cfg['guides'])*points_per_strand(region,cfg)
+    estimate=(area*cfg['density']*cfg['amount']+cfg['guides'])*points_per_strand(region,cfg)
     if estimate>40000000 or estimate*cfg['viewport']>12000000:
         raise ValueError('Cette combinaison dépasse le budget de mèches. Réduisez densité ou quantité en aperçu, puis reconstruisez.')
     positions=make_positions(body,root,normals,region,cfg)
@@ -439,8 +441,11 @@ def build(body,region,cfg):
         profile=hair.modifiers.new('HumanLoom · profil','NODES');profile.node_group=native('Set Hair Curve Profile')
         set_input(profile,'Replace Radius',True);set_input(profile,'Radius',cfg['radius'])
         make_material(hair,cfg);configure(hair,cfg)
-        for key,value in cfg.items():setattr(hair.hl_groom,key,value)
-        hair['hl_built_settings']=json.dumps(cfg,sort_keys=True)
+        _BUSY['on']=True
+        try:
+            for key,value in cfg.items():setattr(hair.hl_groom,key,value)
+        finally:_BUSY['on']=False
+        hair['hl_built_settings']=json.dumps(cfg,sort_keys=True);hair['hl_guides_hash']=_guides_hash(hair)
         data.update_tag();hair.update_tag()
     except Exception:
         if hair is not None:discard(hair)
@@ -458,32 +463,79 @@ def build(body,region,cfg):
     return hair
 
 
+DEFAULT_AMOUNT={'BROWS':.5,'BEARD':.6,'MOUSTACHE':.6,'CHEST':.35,'ABDOMEN':.35,'BACK':.3,'ARMS':.35,'LEGS':.35,'AXILLA':.5,'PUBIC':.5}  # intensité par défaut (retour du premier test humain : sourcils, barbe et poils du corps trop marqués) ; cheveux = 1
+
+
 def defaults(region):
     length,count,density,radius=DEFAULTS[region]
-    return {'length':length,'guides':count,'density':density,'radius':radius,'nature':.08 if region not in ('PUBIC','AXILLA') else .45,'variation':.25,'frizz':.15,'style':'SWEPT','seed':2026,'viewport':.3,'color':[.035,.012,.006],'roughness':.4,'grey':0.,'visible':True,'physics':'ANIMATION','substeps':8,'iterations':1024,'bendiness':.2,'root_bendiness':.1,'collisions':True}
+    return {'length':length,'guides':count,'density':density,'radius':radius,'nature':.08 if region not in ('PUBIC','AXILLA') else .45,'variation':.25,'frizz':.15,'style':'SWEPT','seed':2026,'viewport':.3,'color':[.035,.012,.006],'roughness':.4,'grey':0.,'visible':True,'physics':'ANIMATION','substeps':8,'iterations':1024,'bendiness':.2,'root_bendiness':.1,'collisions':True,'amount':DEFAULT_AMOUNT.get(region,1.)}
+
+
+GEOMETRY_FIELDS=('length','nature','variation','frizz','style','seed','guides')
+_PENDING=set();_BUSY={'on':False}
+REFRESH_DELAY=.6
+
+
+def _guides_hash(hair):
+    positions=np.empty(len(hair.data.points)*3,np.float32);hair.data.attributes['position'].data.foreach_get('vector',positions)
+    return hashlib.sha1(np.round(positions,5).tobytes()).hexdigest()
+
+
+def _touched(self,context):
+    """Un curseur de la zone a changé : application différée (0,6 s sans nouveau réglage) pour que les curseurs AGISSENT sans bouton (retour du premier test humain)."""
+    hair=self.id_data
+    if _BUSY['on'] or not isinstance(hair,bpy.types.Object) or hair.type!='CURVES':return
+    _PENDING.add(hair.name)
+    if not bpy.app.timers.is_registered(process_pending):bpy.app.timers.register(process_pending,first_interval=REFRESH_DELAY)
+
+
+def process_pending():
+    """Applique les réglages en attente ; retourne la liste des zones traitées. Géométrie (longueur, nature, variation, irrégularité, direction, graine, guides) : RECONSTRUCTION, sauf si les guides ont été sculptés (alors la zone est marquée « à reconstruire » et rien n'est perdu) ; matière, densité, intensité, aperçu, dynamique : application sans reconstruire. Une erreur est consignée sur la zone (`hl_groom_error`), jamais levée dans le minuteur."""
+    done=[]
+    for name in sorted(_PENDING):
+        hair=bpy.data.objects.get(name)
+        if hair is None or hair.type!='CURVES' or not hair.get('hl_built_settings'):continue
+        body=hair.parent;cfg=state(hair.hl_groom);built=json.loads(hair['hl_built_settings'])
+        changed_geometry=any(abs(cfg[k]-built.get(k,cfg[k]))>1e-7 if isinstance(cfg[k],float) else cfg[k]!=built.get(k,cfg[k]) for k in GEOMETRY_FIELDS)
+        changed_other=any((list(cfg[k])!=list(built[k]) if k=='color' else (abs(cfg[k]-built[k])>1e-9 if isinstance(cfg[k],float) else cfg[k]!=built[k])) for k in FIELDS if k not in GEOMETRY_FIELDS and k in built) or 'amount' not in built
+        _BUSY['on']=True
+        try:
+            if changed_geometry:
+                if hair.get('hl_guides_hash') and hair['hl_guides_hash']!=_guides_hash(hair):
+                    hair['hl_needs_rebuild']=True
+                else:
+                    build(body,hair['hl_groom_region'],cfg);done.append(name)
+            elif changed_other:
+                appearance(hair,cfg);hair['hl_built_settings']=json.dumps(cfg,sort_keys=True);hair.pop('hl_groom_error',None);done.append(name)
+        except Exception as error:  # noqa: BLE001 - un minuteur ne doit jamais lever
+            hair['hl_groom_error']=f'{type(error).__name__}: {str(error)[:160]}'
+        finally:_BUSY['on']=False
+    _PENDING.clear()
+    return done
 
 
 class HL_GroomSettings(bpy.types.PropertyGroup):
-    length:bpy.props.FloatProperty(name='Longueur de contour',default=.055,min=.001,max=.45,unit='LENGTH')
-    nature:bpy.props.FloatProperty(name='Lisse → crépu',default=.08,min=0,max=1)
-    variation:bpy.props.FloatProperty(name='Variation de longueur',default=.25,min=0,max=.8,subtype='FACTOR')
-    frizz:bpy.props.FloatProperty(name='Irrégularité',default=.15,min=0,max=1)
-    style:bpy.props.EnumProperty(name='Direction',items=(('SWEPT','Vers l’arrière',''),('PARTED','Avec raie',''),('UPRIGHT','Dressé','')))
-    seed:bpy.props.IntProperty(name='Graine',default=2026,min=0,max=2147483647)
-    guides:bpy.props.IntProperty(name='Guides éditables',default=850,min=20,max=3000)
-    density:bpy.props.FloatProperty(name='Densité au rendu / m²',default=1800000,min=0,max=8000000,description='Densité complète utilisée au rendu ; 1 800 000 / m² = 180 cheveux / cm² avant modulation par le masque')
-    viewport:bpy.props.FloatProperty(name='Viewport (% du rendu)',default=.3,min=0,max=1,subtype='FACTOR',description='Fraction de mèches affichées dans le viewport ; aucun effet sur la densité au rendu')
-    radius:bpy.props.FloatProperty(name='Rayon à la racine',default=.000045,min=.000005,max=.00015,unit='LENGTH',precision=6)
-    color:bpy.props.FloatVectorProperty(name='Couleur',subtype='COLOR',size=3,min=0,max=1,default=(.035,.012,.006))
-    roughness:bpy.props.FloatProperty(name='Rugosité',default=.4,min=.05,max=1)
-    grey:bpy.props.FloatProperty(name='Cheveux gris',default=0,min=0,max=1,subtype='FACTOR')
-    visible:bpy.props.BoolProperty(name='Visible',default=True)
-    physics:bpy.props.EnumProperty(name='Dynamique',items=(('ANIMATION','Suivi sans physique','Suit le corps sans simuler la gravité'),('XPBD','XPBD expérimental','Simule les guides avec gravité ; appliquer puis lire la timeline depuis sa première image')))
-    substeps:bpy.props.IntProperty(name='Sous-pas',default=8,min=1,max=32,soft_max=19,description='Le manuel 5.2 conseille moins de 20 sous-pas')
-    iterations:bpy.props.IntProperty(name='Itérations',default=1024,min=16,max=32768)
-    bendiness:bpy.props.FloatProperty(name='Souplesse',default=.2,min=0,max=1)
-    root_bendiness:bpy.props.FloatProperty(name='Souplesse des racines',default=.1,min=0,max=1)
-    collisions:bpy.props.BoolProperty(name='Collision avec le corps',default=True)
+    length:bpy.props.FloatProperty(name='Longueur',default=.055,min=.001,max=.45,unit='LENGTH',update=_touched)
+    nature:bpy.props.FloatProperty(name='Lisse → crépu',default=.08,min=0,max=1,update=_touched)
+    variation:bpy.props.FloatProperty(name='Variation',default=.25,min=0,max=.8,subtype='FACTOR',update=_touched)
+    frizz:bpy.props.FloatProperty(name='Irrégularité',default=.15,min=0,max=1,update=_touched)
+    style:bpy.props.EnumProperty(name='Direction',items=(('SWEPT','Vers l’arrière',''),('PARTED','Avec raie',''),('UPRIGHT','Dressé','')),update=_touched)
+    seed:bpy.props.IntProperty(name='Graine',default=2026,min=0,max=2147483647,update=_touched)
+    guides:bpy.props.IntProperty(name='Guides',default=850,min=20,max=3000,update=_touched)
+    density:bpy.props.FloatProperty(name='Densité rendu',default=1800000,min=0,max=8000000,description='Densité complète utilisée au rendu ; 1 800 000 / m² = 180 cheveux / cm² avant modulation par le masque',update=_touched)
+    amount:bpy.props.FloatProperty(name='Intensité',default=1,min=0,max=1,subtype='FACTOR',update=_touched,description='Quantité de poils de cette zone : multiplie la densité au rendu (0 = aucun poil, 1 = densité pleine) ; les sourcils, la barbe et les poils du corps démarrent plus discrets')
+    viewport:bpy.props.FloatProperty(name='Aperçu vue 3D',default=.3,min=0,max=1,subtype='FACTOR',description='Fraction de mèches affichées dans le viewport ; aucun effet sur la densité au rendu',update=_touched)
+    radius:bpy.props.FloatProperty(name='Épaisseur racine',default=.000045,min=.000005,max=.00015,unit='LENGTH',precision=6,update=_touched)
+    color:bpy.props.FloatVectorProperty(name='Couleur',subtype='COLOR',size=3,min=0,max=1,default=(.035,.012,.006),update=_touched)
+    roughness:bpy.props.FloatProperty(name='Rugosité',default=.4,min=.05,max=1,update=_touched)
+    grey:bpy.props.FloatProperty(name='Cheveux gris',default=0,min=0,max=1,subtype='FACTOR',update=_touched)
+    visible:bpy.props.BoolProperty(name='Visible',default=True,update=_touched)
+    physics:bpy.props.EnumProperty(name='Dynamique',items=(('ANIMATION','Suivi sans physique','Suit le corps sans simuler la gravité'),('XPBD','XPBD expérimental','Simule les guides avec gravité ; appliquer puis lire la timeline depuis sa première image')),update=_touched)
+    substeps:bpy.props.IntProperty(name='Sous-pas',default=8,min=1,max=32,soft_max=19,description='Le manuel 5.2 conseille moins de 20 sous-pas',update=_touched)
+    iterations:bpy.props.IntProperty(name='Itérations',default=1024,min=16,max=32768,update=_touched)
+    bendiness:bpy.props.FloatProperty(name='Souplesse',default=.2,min=0,max=1,update=_touched)
+    root_bendiness:bpy.props.FloatProperty(name='Souplesse des racines',default=.1,min=0,max=1,update=_touched)
+    collisions:bpy.props.BoolProperty(name='Collision avec le corps',default=True,update=_touched)
 
 
 class HL_OT_groom_build(bpy.types.Operator):
@@ -537,7 +589,7 @@ class HL_OT_groom_density(bpy.types.Operator):
             budget=(mask_area(hair)*density+len(hair.data.curves))*points
             fraction=input_value(hair.modifiers['HumanLoom · densité'],'Viewport Amount')
             if budget>40000000 or budget*fraction>12000000:raise ValueError('Réduisez la quantité d’aperçu ou choisissez une densité inférieure.')
-            set_input(hair.modifiers['HumanLoom · densité'],'Density',density)
+            set_input(hair.modifiers['HumanLoom · densité'],'Density',density*hair.hl_groom.amount)
         except (ValueError,RuntimeError,KeyError) as error:self.report({'ERROR'},str(error));return {'CANCELLED'}
         hair.hl_groom.density=density;hair.update_tag()
         return {'FINISHED'}
@@ -586,30 +638,56 @@ class HL_OT_groom_remove(bpy.types.Operator):
         return {'FINISHED'}
 
 
+HEAD_PRESETS=('SHORT','LONG','CURLY','COILY')
+PRESET_REGIONS={'SHORT':('SCALP',),'LONG':('SCALP',),'CURLY':('SCALP',),'COILY':('SCALP',),'STUBBLE':('BEARD','MOUSTACHE'),'ALL':('SCALP','BROWS','BEARD','MOUSTACHE','CHEST','ABDOMEN','BACK','ARMS','LEGS','AXILLA','PUBIC')}
+CLEAR_GROUPS={'ACTIVE':None,'SCALP':('SCALP',),'BROWS':('BROWS',),'BEARD':('BEARD','MOUSTACHE'),'BODY':('CHEST','ABDOMEN','BACK','ARMS','LEGS','AXILLA','PUBIC'),'ALL':tuple(LABELS)}
+
+
 class HL_OT_groom_preset(bpy.types.Operator):
     bl_idname='humanloom.groom_preset';bl_label='Coiffure de départ';bl_options={'REGISTER','UNDO'}
+    bl_description='Crée la pilosité du préréglage. En mode « Remplacer » (défaut), les zones existantes de ce préréglage sont reconstruites (la sculpture de ces zones est perdue) ; en mode « Ajouter », seules les zones manquantes sont créées'
     preset:bpy.props.EnumProperty(items=(('SHORT','Court',''),('LONG','Long',''),('CURLY','Bouclé',''),('COILY','Crépu',''),('STUBBLE','Barbe courte',''),('ALL','Pilosité adulte','')))
+    replace:bpy.props.BoolProperty(name='Remplacer les zones existantes',default=True)
     @classmethod
     def poll(cls,context):return HL_OT_groom_build.poll(context)
     def execute(self,context):
         body=body_from(context)
-        if self.preset=='ALL':regions=('SCALP','BROWS','BEARD','MOUSTACHE','CHEST','ABDOMEN','BACK','ARMS','LEGS')
-        else:regions=('BEARD','MOUSTACHE') if self.preset=='STUBBLE' else ('SCALP','BROWS')
-        created=[]
+        regions=PRESET_REGIONS[self.preset]
+        created=[];replaced=0
         try:
             for region in regions:
-                # Starter buttons add missing layers only, preserving existing sculptures.
-                if find(body,region):continue
+                if find(body,region) and not self.replace:continue
                 cfg=defaults(region)
                 if region=='SCALP':
                     cfg.update({'length':{'SHORT':.055,'LONG':.30,'CURLY':.13,'COILY':.10}.get(self.preset,.055),'nature':{'CURLY':.5,'COILY':1.}.get(self.preset,.08),'style':'PARTED' if self.preset=='LONG' else 'SWEPT'})
                 if self.preset=='STUBBLE':cfg.update(length=.003,nature=0.)
+                replaced+=1 if find(body,region) else 0
                 created.append(build(body,region,cfg))
+            if self.preset in HEAD_PRESETS and not find(body,'BROWS'):created.append(build(body,'BROWS',defaults('BROWS')))  # les sourcils manquants accompagnent une coiffure (comme avant) ; des sourcils existants ne sont jamais touchés par une coiffure
         except (ValueError,RuntimeError,OSError,KeyError) as error:
-            for hair in created:discard(hair)
+            for hair in created:
+                if hair and hair.name in bpy.data.objects:discard(hair)
             self.report({'ERROR'},str(error));return {'CANCELLED'}
-        if not created:self.report({'INFO'},'Aucune zone ajoutée : toutes les zones de cette coiffure existent déjà.');return {'FINISHED'}
-        self.report({'INFO'},f'{len(created)} zone(s) ajoutée(s) : '+', '.join(LABELS[h['hl_groom_region']] for h in created)+'.');return {'FINISHED'}
+        if not created:self.report({'INFO'},'Aucune zone créée : toutes les zones de ce préréglage existent déjà (mode « Ajouter »). Passez en mode « Remplacer » pour les reconstruire.');return {'FINISHED'}
+        self.report({'INFO'},f'{len(created)} zone(s) créée(s)'+(f' dont {replaced} remplacée(s)' if replaced else '')+' : '+', '.join(LABELS[h['hl_groom_region']] for h in created)+'.');return {'FINISHED'}
+
+
+class HL_OT_groom_clear(bpy.types.Operator):
+    bl_idname='humanloom.groom_clear';bl_label='Retirer la pilosité';bl_options={'REGISTER','UNDO'}
+    bl_description='Retire des zones de pilosité (cheveux, sourcils, barbe, poils du corps) ; la sculpture de ces zones est perdue'
+    group:bpy.props.EnumProperty(name='Zones',items=(('ACTIVE','Zone active',''),('SCALP','Cheveux (chauve)',''),('BROWS','Sourcils',''),('BEARD','Barbe et moustache',''),('BODY','Poils du corps',''),('ALL','Toute la pilosité','')),default='ACTIVE')
+    @classmethod
+    def poll(cls,context):return body_from(context) is not None
+    def execute(self,context):
+        body=body_from(context)
+        regions=(body.hl_groom_region,) if self.group=='ACTIVE' else CLEAR_GROUPS[self.group]
+        removed=[]
+        context.view_layer.objects.active=body;body.select_set(True)
+        for region in regions:
+            hair=find(body,region)
+            if hair:removed.append(LABELS[region]);discard(hair)
+        self.report({'INFO'},('Retiré : '+', '.join(removed)+'.') if removed else 'Aucune zone à retirer.')
+        return {'FINISHED'}
 
 
 class HL_OT_groom_export(bpy.types.Operator,ExportHelper):
@@ -667,8 +745,13 @@ class HL_PT_groom(bpy.types.Panel):
     def poll(cls,context):return body_from(context) is not None
     def draw(self,context):
         body=body_from(context);layout=self.layout;layout.use_property_split=True
+        layout.prop(body,'hl_groom_replace')
         grid=layout.grid_flow(columns=2,align=True)
-        for p,label in (('SHORT','Court'),('LONG','Long'),('CURLY','Bouclé'),('COILY','Crépu'),('STUBBLE','Barbe courte'),('ALL','Pilosité adulte')):grid.operator('humanloom.groom_preset',text=label).preset=p
+        for p,label in (('SHORT','Court'),('LONG','Long'),('CURLY','Bouclé'),('COILY','Crépu'),('STUBBLE','Barbe courte'),('ALL','Pilosité adulte')):
+            op=grid.operator('humanloom.groom_preset',text=label);op.preset=p;op.replace=body.hl_groom_replace
+        clear=layout.box();clear.label(text='Retirer')
+        grid=clear.grid_flow(columns=2,align=True)
+        for g,label in (('SCALP','Chauve'),('BROWS','Sans sourcils'),('BEARD','Sans barbe'),('BODY','Sans poils du corps'),('ACTIVE','Zone active'),('ALL','Tout retirer')):grid.operator('humanloom.groom_clear',text=label).group=g
         layout.prop(body,'hl_groom_region');hair=find(body,body.hl_groom_region)
         if not hair:layout.operator('humanloom.groom_build');return
         cfg=hair.hl_groom
@@ -676,9 +759,9 @@ class HL_PT_groom(bpy.types.Panel):
         if body.hl_groom_region=='SCALP':layout.prop(cfg,'style')
         for name in ('guides','radius','seed'):layout.prop(cfg,name)
         quality=layout.box();quality.label(text='Viewport et rendu')
-        quality.prop(cfg,'density');quality.prop(cfg,'viewport',slider=True)
+        quality.prop(cfg,'amount',slider=True);quality.prop(cfg,'density');quality.prop(cfg,'viewport',slider=True)
         if body.hl_groom_region=='SCALP':
-            quality.label(text=f'Densité nominale : {cfg.density/10000:.0f} cheveux / cm²')
+            quality.label(text=f'Densité effective : {cfg.density*cfg.amount/10000:.0f} cheveux / cm²')
             row=quality.row(align=True)
             for preset,label in (('SPARSE','Clairsemé'),('NORMAL','Normal'),('DENSE','Dense')):
                 row.operator('humanloom.groom_density',text=label).preset=preset
@@ -700,26 +783,30 @@ class HL_PT_groom(bpy.types.Panel):
             for name in ('substeps','iterations','bendiness','root_bendiness','collisions'):box.prop(cfg,name)
             box.label(text='Revenir à la première image après changement')
             box.label(text='Puis lire la timeline pour calculer la chute')
-        layout.operator('humanloom.groom_apply',text='Appliquer matière / densité / dynamique')
-        layout.label(text='Longueur, nature, direction : reconstruire',icon='INFO')
-        layout.operator('humanloom.groom_build',text='Reconstruire les guides (remplace la sculpture)')
+        layout.operator('humanloom.groom_apply',text='Appliquer maintenant')
+        layout.label(text='Les curseurs agissent seuls (≈ 1 s).',icon='INFO')
+        if hair.get('hl_needs_rebuild'):
+            warn=layout.box();warn.alert=True;warn.label(text='Guides sculptés : longueur, nature…',icon='ERROR');warn.label(text='ne s’appliquent qu’en reconstruisant.')
+        if hair.get('hl_groom_error'):layout.label(text='Erreur : '+hair['hl_groom_error'][:60],icon='ERROR')
+        layout.operator('humanloom.groom_build',text='Reconstruire (écrase la sculpture)')
         row=layout.row(align=True);row.operator('humanloom.groom_select');row.operator('humanloom.groom_remove',text='',icon='TRASH')
         layout.operator('humanloom.groom_paint')
         layout.label(text='Puis utiliser Curves Sculpt pour le coiffage')
         row=layout.row(align=True);row.operator('humanloom.groom_export',text='Exporter réglages');row.operator('humanloom.groom_import',text='Importer réglages')
 
 
-CLASSES=(HL_GroomSettings,HL_OT_groom_build,HL_OT_groom_select,HL_OT_groom_apply,HL_OT_groom_density,HL_OT_groom_quality,HL_OT_groom_paint,HL_OT_groom_remove,HL_OT_groom_preset,HL_OT_groom_export,HL_OT_groom_import,HL_OT_groom_residual,HL_PT_groom)
+CLASSES=(HL_GroomSettings,HL_OT_groom_build,HL_OT_groom_select,HL_OT_groom_apply,HL_OT_groom_density,HL_OT_groom_quality,HL_OT_groom_paint,HL_OT_groom_remove,HL_OT_groom_preset,HL_OT_groom_clear,HL_OT_groom_export,HL_OT_groom_import,HL_OT_groom_residual,HL_PT_groom)
 
 
 def register():
     for cls in CLASSES:bpy.utils.register_class(cls)
     bpy.types.Object.hl_groom=bpy.props.PointerProperty(type=HL_GroomSettings)
     bpy.types.Object.hl_groom_region=bpy.props.EnumProperty(name='Zone de pilosité',items=REGIONS)
+    bpy.types.Object.hl_groom_replace=bpy.props.BoolProperty(name='Remplacer les zones existantes',default=True,description="Activé : un préréglage reconstruit les zones qu'il couvre (la sculpture de ces zones est perdue) ; désactivé : il n'ajoute que les zones manquantes")
     bpy.types.Object.hl_groom_quality_all=bpy.props.BoolProperty(name='Toutes les zones du personnage',default=False)
 
 
 def unregister():
-    del bpy.types.Object.hl_groom_quality_all
+    del bpy.types.Object.hl_groom_quality_all;del bpy.types.Object.hl_groom_replace
     del bpy.types.Object.hl_groom_region;del bpy.types.Object.hl_groom
     for cls in reversed(CLASSES):bpy.utils.unregister_class(cls)

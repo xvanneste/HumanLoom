@@ -32,6 +32,7 @@ NATIVE_SHY = [c for c in SHY if c not in MERGED_IN_SCHEMA_10]  # lot 3 bis : lip
 PARTS = {c: [c] + [m for m, t in MERGED_IN_SCHEMA_10.items() if t == c] for c in NATIVE_SHY}  # contrôles de l'ancien moteur sommés par contrôle natif
 SEXES, STAGES, SIGNS = (0., 1.), (0., .5, 1., 1.5, 2., 2.5, 3.), (1., -1.)
 
+SYMMETRY = (json.loads((ROOT / "extension" / "data" / "human_symmetry.json").read_text(encoding="utf-8"))["deplacement_max_mm"] / 1000.0) if (ROOT / "extension" / "data" / "human_symmetry.json").is_file() else 0.0  # écart VOLONTAIRE natif/ancien moteur dû à la symétrisation (critère d'équivalence assoupli de cette valeur : raison dans human_symmetry.json)
 addon.register()
 for obj in tuple(bpy.context.scene.objects):
     bpy.data.objects.remove(obj, do_unlink=True)
@@ -109,7 +110,7 @@ for sex in SEXES:
                        "flipped": flipped, "small": small, "stretched": stretched,
                        "max_displacement_mm": round(float(np.linalg.norm(shifted_native - neutral_native, axis=1).max()) * 1000, 2)}
                 rows.append(row)
-                if error >= 2e-5 or eye_error >= 2e-5 or flipped > 0 or small > 2 or stretched > 12:
+                if error >= 2e-5 + SYMMETRY or eye_error >= 2e-5 or flipped > 0 or small > 2 or stretched > 12:
                     failures.append(row)
         set_state(native, sex, age)
 # --- surface lissée (Subsurf niveau 1) ---------------------------------------------------------------------------------------

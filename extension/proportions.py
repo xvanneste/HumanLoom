@@ -61,6 +61,19 @@ FACE_CONTROLS = (
 )
 
 CONTROLS = BODY_CONTROLS + FAT_CONTROLS + MUSCLE_CONTROLS + FACE_CONTROLS
+# Commandes du corps ajoutées après le schéma 10 initial (natives seulement : absentes des anciens moteurs et de CONTROLS) : définition abdominale, poitrine et cage thoracique (lot T1, points 6 et 7).
+BREAST_CONTROLS = (
+    ("breast_volume", "Volume"),
+    ("breast_height", "Hauteur"),
+    ("breast_spacing", "Écartement"),
+    ("breast_projection", "Projection"),
+    ("breast_upper_fullness", "Pôle supérieur"),
+    ("breast_lower_fullness", "Pôle inférieur"),
+    ("breast_ptosis", "Ptôse"),
+    ("breast_asymmetry", "Asymétrie (+ gauche)"),
+)
+CHEST_CONTROLS = BREAST_CONTROLS + (("ribcage_width", "Largeur de la cage"),)
+BODY_DETAIL_COMMANDS = ("abs_definition",) + tuple(name for name, _ in CHEST_CONTROLS)
 # Schéma 10 (lot 3, I-46) : une seule échelle de corpulence (`whole_body`). Ces deux contrôles de l'ancien moteur n'existent
 # plus dans le groupe de nœuds « HL Human » ; ils restent dans CONTROLS tant que l'ancien moteur existe (lot 5).
 REMOVED_IN_SCHEMA_10 = ("corpulence", "body_mass")
