@@ -31,7 +31,7 @@ source = directory / "candidat.blend"
 shutil.copy(ROOT / "extension" / "data" / "human_nodes.blend", source)
 digest = hashlib.sha256(source.read_bytes()).hexdigest()
 same = run(source, source)
-check("SCI-009 entree = sortie : refus", same.returncode != 0 and hashlib.sha256(source.read_bytes()).hexdigest() == digest)
+check("SCI-009 entree = sortie : refus avec le message attendu", same.returncode != 0 and "SOURCE et SORTIE doivent être deux fichiers distincts" in (same.stdout + same.stderr) and hashlib.sha256(source.read_bytes()).hexdigest() == digest)
 report_path = directory / "rapport.json"
 result = run(source, directory / "sortie.blend", "--report", report_path)
 output = result.stdout + result.stderr
@@ -40,8 +40,11 @@ if report_path.exists():
     report = json.loads(report_path.read_text(encoding="utf-8"))
     check("SCI-009 rapport : empreinte de l'entree", report.get("source_sha256") == digest and report.get("calcule_sur_source") is True)
 else:
-    # l'asset livré porte déjà la couche de dépliage : aucun croisement à corriger, ou refus explicite de s'appliquer deux fois
-    check("SCI-009 asset deja corrige : aucun rapport, sortie propre", "rien à corriger" in output or "rien � corriger" in output or "déjà présente" in output or "AssertionError" in output)
+    # CONDITION D'ARRÊT ATTENDUE (audit B15) : l'asset livré est DÉJÀ corrigé ; le constructeur doit s'arrêter sur son contrôle « aucun croisement : rien à corriger » (AssertionError de ce message exact),
+    # sans écrire de sortie. Tout autre échec (autre assertion, autre exception) est une ÉCHEC. La validation numérique du rapport (empreinte d'entrée, 0 croisement) exige l'asset BRUT d'avant correction, absent du
+    # dépôt : elle n'est PAS exécutée ici (limite connue, voir docs/construction-des-assets.md), ce que cette ligne rappelle au lieu de la déclarer réussie.
+    check("SCI-009 asset deja corrige : message exact et pas de sortie ecrite", "AssertionError: aucun croisement : rien à corriger" in output and not (directory / "sortie.blend").exists(), output[-200:])
+    print("NOTE   rapport d'empreinte non verifie numeriquement : asset brut absent (voir docs/construction-des-assets.md)", flush=True)
 check("SCI-009 entree preservee octet pour octet", hashlib.sha256(source.read_bytes()).hexdigest() == digest)
 print("RESULTAT", "ECHECS " + ", ".join(FAILURES) if FAILURES else "tout OK")
 sys.exit(1 if FAILURES else 0)

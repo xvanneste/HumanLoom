@@ -30,6 +30,11 @@ missing = [p for p in paths if "*" not in p and not (ROOT / p).exists()]
 check("INT-005 chaque chemin cite par le README existe", not missing, str(missing))
 stale = ["Le rig n'est pas livré", "schéma de formes **9** (ancien moteur ; le corps natif est au schéma 10)" if False else "Le rig n’est pas livré"]
 check("INT-005 aucun etat perime (rig non livre)", not any(s in readme for s in stale))
+status = ROOT / "FEATURE_STATUS.md"
+if status.is_file():
+    text = status.read_text(encoding="utf-8")
+    check("INT-005 FEATURE_STATUS cite la version du manifeste", version in text, version)
+    check("INT-005 FEATURE_STATUS ne décrit plus un état périmé (base codex/groom, rig absent)", "Base : `codex/groom`" not in text and "Absent** | README : « le rig" not in text and "codex/groom @" not in text)
 check("INT-005 le README ne fige pas un nombre de tests", not re.search(r"\b\d+/\d+ tests requis", readme))
 sys.exit_code = 0
 print("RESULTAT", "ECHECS " + ", ".join(FAILURES) if FAILURES else "tout OK")

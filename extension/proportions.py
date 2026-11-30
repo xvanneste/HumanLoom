@@ -73,6 +73,16 @@ BREAST_CONTROLS = (
     ("breast_asymmetry", "Asymétrie (+ gauche)"),
 )
 CHEST_CONTROLS = BREAST_CONTROLS + (("ribcage_width", "Largeur de la cage"),)
+BREAST_STRONG = 0.6  # un réglage de poitrine est « fort » au-delà de cette valeur absolue
+BREAST_STRONG_MAX = 2  # PLAGE QUALIFIÉE (audit B18) : au plus deux réglages de poitrine forts à la fois. Mesure sur cinq morphologies (1 200 combinaisons aléatoires) : 0 face de cage retournée avec 0, 1 ou 2
+# réglages forts (929 combinaisons), 1 combinaison sur 271 avec trois réglages forts (2 faces, par ex. volume et ptôse très élevés avec la projection) ; les huit réglages à ±1 en retournent jusqu'à 6. Tous les
+# réglages à ±0,6 (aucun « fort ») sont dans la plage. Au-delà : avertissement dans le panneau, aucune limite imposée.
+
+
+def breast_strong_count(values):
+    """Nombre de réglages de poitrine « forts » : `values` = {nom: valeur} ou fonction nom -> valeur."""
+    get = values if callable(values) else values.get
+    return sum(abs(float(get(name) or 0.0)) > BREAST_STRONG + 1e-9 for name, _ in BREAST_CONTROLS)
 BODY_DETAIL_COMMANDS = ("abs_definition",) + tuple(name for name, _ in CHEST_CONTROLS)
 # Schéma 10 (lot 3, I-46) : une seule échelle de corpulence (`whole_body`). Ces deux contrôles de l'ancien moteur n'existent
 # plus dans le groupe de nœuds « HL Human » ; ils restent dans CONTROLS tant que l'ancien moteur existe (lot 5).

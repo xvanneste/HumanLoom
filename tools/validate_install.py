@@ -2,11 +2,10 @@
 (BLENDER_USER_RESOURCES : ni la session ni la configuration de l'utilisateur ne sont touchées), puis démarre Blender avec
 l'extension activée comme au démarrage normal (`bpy.data` restreint pendant l'enregistrement) et crée un humain.
 
-Usage (Python ordinaire, pas Blender) : python tools/validate_install.py <dossier_de_travail>
+Usage (Python ordinaire, pas Blender) : python tools/validate_install.py <dossier_de_travail> (inexistant, vide ou créé par cet outil : sinon refusé, rien n'est effacé)
 Vérifie : l'enregistrement réussit, la façade existe, un humain natif se crée (schéma 10), l'ancien moteur n'est plus créable,
 l'asset de l'ancien moteur n'est pas dans le paquet."""
 import os
-import shutil
 import subprocess
 import sys
 import zipfile
@@ -14,10 +13,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BLENDER = os.environ.get("BLENDER", r"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe")
-work = Path(sys.argv[1]).resolve()
-shutil.rmtree(work, ignore_errors=True)
-(work / "build").mkdir(parents=True)
-(work / "res").mkdir()
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import install_workdir  # noqa: E402
+
+try:
+    work = install_workdir.prepare(sys.argv[1])  # audit B08 : jamais d'effacement d'un dossier existant non dédié
+except (install_workdir.WorkdirRefused, IndexError) as error:
+    print("VALIDATE_INSTALL_REFUSE", error if not isinstance(error, IndexError) else "usage : python tools/validate_install.py <dossier_neuf>")
+    sys.exit(2)
 env = dict(os.environ, BLENDER_USER_RESOURCES=str(work / "res"))
 common = [BLENDER, "--background", "--factory-startup", "--offline-mode"]
 

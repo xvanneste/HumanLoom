@@ -40,7 +40,9 @@ SEED = (
     "nature-cheveux-21", "cheveux-20", "physique-cheveux-22", "source-growth", "planches-modelisation-23/Revue-editable-*.blend",
 )
 # Un test requis ignoré reste bloquant pour le verdict strict.
-SKIP = {"validate_groom_collision29": "travail en cours de l'utilisateur"}
+SKIP = {}
+# Fonctions EXPÉRIMENTALES non qualifiées (audit B14) : le test est exécuté et rapporté à part, jamais compté parmi les requis ni comme OK ; son statut brut est conservé dans « resultat ».
+EXPERIMENTAL = {"validate_groom_collision29": "physique XPBD des cheveux : expérimentale, non qualifiée, hors du périmètre garanti (case « Fonctions expérimentales » des préférences)"}
 # Tests périmés par décision de l'utilisateur (I-34) : listés OBSOLÈTE, jamais comptés comme échec ni comme régression.
 OBSOLETE = {
     "validate_controls": "D-21 : acceptation de la migration d'anciens fichiers, abandonnée (aucune migration au schéma 10) ; conservé",
@@ -70,7 +72,9 @@ DIRECTORY_OUTPUTS = {
 }
 INSTALL_TEST = "validate_install"
 SCRIPT_NAME = re.compile(r"(?:validate|check)_\w+")
-SKIP_RESULT = re.compile(r"^\s*RESULT\s+(?:IGNOR[ÉE]|SKIP(?:PED)?)\b", re.MULTILINE)
+# « NON_APPLICABLE » (contrôle qui n'a rien vérifié) compte comme IGNORÉ, jamais comme OK (audit B15).
+SKIP_RESULT = re.compile(r"^\s*(?:RESULT\s+(?:IGNOR[ÉE]|SKIP(?:PED)?)|NON_APPLICABLE)\b", re.MULTILINE)
+DOCUMENTS = ("README.md", "PROCEDURE_TEST_BETA.md", "NOTES_DE_VERSION_1.0.0-beta.md", "AUDIT_PREPARATION.md", "FEATURE_STATUS.md")
 SHIM = '''import sys, types, runpy
 from pathlib import Path
 ROOT = Path(sys.argv[sys.argv.index("--shim-root") + 1]); TEST = sys.argv[sys.argv.index("--shim-test") + 1]
@@ -125,6 +129,14 @@ def copy_isolated(out):
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "*.blend1")
     for name in ("extension", "tools"):
         shutil.copytree(ROOT / name, clone / name, ignore=ignore)
+    for name in DOCUMENTS:  # documentation d'entrée lue par les contrôles de cohérence (audit B15) : sans elle ils sortiraient « non applicables »
+        source = ROOT / name
+        if source.is_file():
+            (clone / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, clone / name)
+    for source in (ROOT / "docs").glob("*.md"):
+        (clone / "docs").mkdir(exist_ok=True)
+        shutil.copy2(source, clone / "docs" / source.name)
     (clone / ".run_tests_clone").write_text("clone isolé créé par tools/run_tests.py\n", encoding="utf-8")
     return clone
 
@@ -185,7 +197,7 @@ def compare(summary, reference_rows):
     now = {row["test"]: row for row in summary}
     ok = lambda row: row is not None and row["statut"] == "OK"
     report = {
-        "regressions": sorted(t for t in now if ok(reference.get(t)) and not ok(now[t]) and now[t]["statut"] != "OBSOLÈTE"),
+        "regressions": sorted(t for t in now if ok(reference.get(t)) and not ok(now[t]) and now[t]["statut"] not in ("OBSOLÈTE", "EXPÉRIMENTAL")),
         "corriges": sorted(t for t in now if reference.get(t) and not ok(reference[t]) and ok(now[t])),
         "nouveaux_tests": sorted(t for t in now if t not in reference),
         "absents_de_cette_execution": sorted(t for t in reference if t not in now),
@@ -303,8 +315,13 @@ def main():
         names = expected | scripts.keys() | {row["test"] for row in reference}
 
         for name in sorted(name for name in names if options.filter in name):
-            required = name not in OBSOLETE
-            if not required:
+            required = name not in OBSOLETE and name not in EXPERIMENTAL
+            if name in EXPERIMENTAL and name in scripts:
+                raw = execute_test(name, scripts[name], args_by_test.get(name, []), clone, out, shim, env, options.timeout)
+                result = dict(raw, statut="EXPÉRIMENTAL", resultat=raw["statut"], raison=EXPERIMENTAL[name])
+            elif not required and name in EXPERIMENTAL:
+                result = {"test": name, "statut": "ABSENT", "raison": "script expérimental absent du clone"}
+            elif not required:
                 result = {"test": name, "statut": "OBSOLÈTE", "raison": OBSOLETE[name]}
             elif name not in scripts:
                 result = {"test": name, "statut": "ABSENT", "raison": "script requis absent du clone"}
@@ -331,8 +348,11 @@ def main():
     write_report(out / "resume.json", summary)
     write_report(out / "comparaison.json", {"info": info, "comparaison": compare(summary, reference)})
     write_report(out / "verdict.json", {"statut": status, "code": exit_code, "info": info,
-                                        "requis": len(required_results), "non_valides": failures})
+                                        "requis": len(required_results), "non_valides": failures,
+                                        "experimentaux_non_qualifies": [{"test": r["test"], "resultat": r.get("resultat")} for r in summary if r["statut"] == "EXPÉRIMENTAL"]})
+    experimental = [row for row in summary if row["statut"] == "EXPÉRIMENTAL"]
     print(f"Verdict strict : {status} ({len(required_results) - len(failures)}/{len(required_results)} requis OK)")
+    print(f"Expérimentaux non qualifiés (hors total) : {len(experimental)} " + ", ".join(f"{row['test']} [{row.get('resultat')}]" for row in experimental))
     return exit_code
 
 

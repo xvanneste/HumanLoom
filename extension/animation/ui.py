@@ -35,8 +35,13 @@ class HumanLoomAnimationPreferences(bpy.types.AddonPreferences):
         name="Dossier de cache", subtype="DIR_PATH",
         description="Index, favoris et corrections de catégorie. Vide : dossier utilisateur de l'extension")
 
+    experimental: BoolProperty(
+        name="Fonctions expérimentales (non qualifiées)", default=False,
+        description="Affiche des fonctions fournies mais NON qualifiées, hors du périmètre garanti de la bêta : physique XPBD des cheveux (collisions et étirement hors limites mesurées)")
+
     def draw(self, context):
         column = self.layout.column()
+        column.prop(self, "experimental")
         column.prop(self, "library_dir")
         column.prop(self, "cache_dir")
         column.label(text="HumanLoom ne fournit aucune animation : importez vos propres fichiers (docs/animations-import.md).", icon="INFO")

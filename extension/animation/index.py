@@ -386,8 +386,47 @@ def resolve_actions(index, directory, blend_path, deep=True):
 
 # --- données utilisateur : favoris et corrections de catégorie -------------------------------------------------------------------------
 
+LOCK_TIMEOUT = 5.0  # secondes d'attente d'un verrou tenu par une autre session
+LOCK_STALE = 30.0  # un verrou plus ancien est celui d'une session plantée : il est retiré
+
+
+class _FileLock:
+    """Verrou inter-processus sur `user.json` (fichier `user.json.lock` créé exclusivement)."""
+
+    def __init__(self, path):
+        self.path = Path(str(path) + ".lock")
+
+    def __enter__(self):
+        import time
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        deadline = time.monotonic() + LOCK_TIMEOUT
+        while True:
+            try:
+                descriptor = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(descriptor, str(os.getpid()).encode("ascii"))
+                os.close(descriptor)
+                return self
+            except FileExistsError:
+                try:
+                    if time.time() - self.path.stat().st_mtime > LOCK_STALE:
+                        self.path.unlink()  # verrou abandonné (plantage)
+                        continue
+                except OSError:
+                    continue
+                if time.monotonic() > deadline:
+                    raise OSError(f"Le verrou des favoris est tenu par une autre session ({self.path.name}) : réessayez dans un instant.")
+                time.sleep(0.01)
+
+    def __exit__(self, *_exc):
+        try:
+            self.path.unlink()
+        except OSError:
+            pass
+
+
 class UserData:
-    """Favoris (ids) et corrections de catégorie {id: catégorie}, en JSON utilisateur. Un fichier illisible est mis de côté (`.bad`), pas écrasé."""
+    """Favoris (ids) et corrections de catégorie {id: catégorie}, en JSON utilisateur. Un fichier illisible est mis de côté (`.bad`), pas écrasé. Chaque modification RELIT le fichier sous verrou, applique
+    SON changement puis réécrit : deux sessions (ou deux instances) ne s'écrasent plus (audit B13)."""
 
     def __init__(self, directory):
         self.path = Path(directory) / "user.json"
@@ -414,18 +453,28 @@ class UserData:
     def save(self):
         _write_json_atomic(self.path, {"version": 1, "favorites": sorted(self.favorites), "categories": self.categories})
 
+    def _update(self, change):
+        """Relit le fichier sous verrou, applique `change()` à l'état frais, réécrit atomiquement."""
+        with _FileLock(self.path):
+            self.load()
+            result = change()
+            self.save()
+        return result
+
     def toggle_favorite(self, animation_id):
-        self.favorites.symmetric_difference_update({animation_id})
-        self.save()
-        return animation_id in self.favorites
+        def change():
+            self.favorites.symmetric_difference_update({animation_id})
+            return animation_id in self.favorites
+        return self._update(change)
 
     def set_category(self, animation_id, category):
         """Corrige la catégorie d'une action ; `None` ou vide rétablit la catégorie dérivée."""
-        if category:
-            self.categories[animation_id] = category
-        else:
-            self.categories.pop(animation_id, None)
-        self.save()
+        def change():
+            if category:
+                self.categories[animation_id] = category
+            else:
+                self.categories.pop(animation_id, None)
+        self._update(change)
 
     def apply(self, index):
         index.overrides = dict(self.categories)

@@ -8,7 +8,8 @@ Constat de départ : aucune de ces commandes n'existait (seuls le sexe et la mus
      et le pôle inférieur surtout au-dessous, ptôse descend le bas du sein, asymétrie : + agrandit le sein gauche et réduit le droit, 0 = symétrique, cage thoracique élargit le tronc SANS bouger les mains ;
   3. symétrie gauche/droite (paires valides de la table miroir) des commandes bilatérales : écart < 2 mm (la forme de base elle-même n'est symétrique qu'à 8 mm près) ;
   4. âge : enfant (0) : poitrine à 0 % (cage à 100 %), adolescent (1) : poitrine entre 40 et 80 % ;
-  5. aucune face de cage retournée avec chaque commande seule à ±1, ni avec les neuf ensemble à ±0,6, sur cinq morphologies ; les neuf ensemble à ±1 : limite connue mesurée (≤ 8 faces) ;
+  5. aucune face de cage retournée avec chaque commande seule à ±1, ni avec les neuf ensemble à ±0,6, ni avec au plus DEUX réglages au-delà de ±0,6 (200 combinaisons aléatoires), sur cinq morphologies ; les huit à ±1
+     retournent des faces (mesuré) : hors de la plage qualifiée, le panneau avertit (audit B18) ;
   6. fichier rouvert : valeurs et forme conservées ; scène ancienne (groupe sans les neuf commandes ni leurs couches) : mise à niveau sans changer la forme au neutre ; les commandes agissent ensuite comme sur un corps neuf ;
   7. squelette et vêtement : le rig s'installe, un os du tronc tourné déforme corps ET vêtement sans valeur non finie avec les commandes au maximum."""
 import sys
@@ -166,14 +167,36 @@ moderate = max(flips_for(settings, extreme * 0.6) for _, settings in MORPHS for 
 combined = max(flips_for(settings, extreme) for _, settings in MORPHS for extreme in (1.0, -1.0))
 check(single == 0, f"5. faces retournées, chaque commande seule à ±1 sur cinq morphologies : {single}")
 check(moderate == 0, f"5. faces retournées, neuf commandes ensemble à ±0,6 sur cinq morphologies : {moderate}")
-check(combined <= 8, f"5. LIMITE CONNUE : neuf commandes ensemble à ±1 retournent jusqu'à {combined} faces de la cage (borne 8) ; aucune face seule ou en paire")
+print(f"INFO neuf commandes ensemble à ±1 : jusqu'à {combined} faces retournées (défaut non corrigé : hors plage qualifiée)")
+from extension.proportions import BREAST_CONTROLS, BREAST_STRONG_MAX, breast_strong_count  # noqa: E402
+check(combined > 0 and breast_strong_count({n: 1.0 for n, _ in BREAST_CONTROLS}) > BREAST_STRONG_MAX, "5. B18 : la combinaison qui retourne des faces (huit réglages à ±1) est HORS de la plage qualifiée (plus de deux réglages forts : avertissement affiché)")
+check(breast_strong_count({n: 0.6 for n, _ in BREAST_CONTROLS}) <= BREAST_STRONG_MAX and breast_strong_count({"breast_volume": 1.0, "breast_ptosis": -1.0}) <= BREAST_STRONG_MAX, "5. B18 : huit réglages à ±0,6, ou deux réglages à ±1, sont dans la plage qualifiée")
+rng = np.random.default_rng(11)
+worst, samples = 0, 0
+for _, settings in MORPHS:
+    for _trial in range(40):
+        values = rng.choice([-1.0, 1.0], size=len(NAMES)) * rng.uniform(0.0, 0.6, size=len(NAMES))
+        for i in rng.choice(len(BREAST_CONTROLS), size=int(rng.integers(0, BREAST_STRONG_MAX + 1)), replace=False):  # jusqu'à deux réglages forts
+            values[i] = rng.choice([-1.0, 1.0]) * rng.uniform(0.6, 1.0)
+        reset(body)
+        for key, value in settings.items():
+            human.set_value(body, key, value)
+        n0, a0 = normals(cage(body))
+        for name, value in zip(NAMES, values):
+            human.set_value(body, name, max(float(value), 0.0) if name == "breast_ptosis" else float(value))
+        n1, _ = normals(cage(body))
+        found = int(((np.einsum("ij,ij->i", n0, n1) < 0) & (a0 > 1e-6)).sum())
+        if found:
+            print(f"INFO retournement dans la plage : {found} face(s), valeurs {dict(zip(NAMES, np.round(values, 2).tolist()))}")
+        worst, samples = max(worst, found), samples + 1
+check(worst == 0, f"5. B18 : {samples} combinaisons aléatoires dans la plage qualifiée (au plus {BREAST_STRONG_MAX} réglages au-delà de ±0,6) sur cinq morphologies : {worst} face retournée")
 
 # 6. fichier rouvert + scène ancienne
 reset(body)
 for name in NAMES:
     human.set_value(body, name, 0.5 if name != "breast_asymmetry" else -0.4)
 shape = cage(body)
-with tempfile.TemporaryDirectory(dir="G:/hl_work/tmp") as directory:
+with tempfile.TemporaryDirectory() as directory:
     path = str(Path(directory) / "breast.blend")
     bpy.ops.wm.save_as_mainfile(filepath=path)
     bpy.ops.wm.open_mainfile(filepath=path)
@@ -183,6 +206,8 @@ with tempfile.TemporaryDirectory(dir="G:/hl_work/tmp") as directory:
     old = modifier.node_group.copy()
     for item in [i for i in old.interface.items_tree if i.item_type == "SOCKET" and i.name in NAMES]:
         old.interface.remove(item)
+    old.pop("hl_fingerprint", None)  # une bêta précédente ne portait que la signature de structure
+    old["hl_signature"] = human._graph_signature(old)  # une version ancienne porte l'empreinte de SA structure (B01 : sans cela le groupe serait « édité », donc à l'artiste)
     modifier.node_group = old
     layers = list(__import__("json").loads(reopened.data["hl_breast_layers"]).values()) if "hl_breast_layers" in reopened.data else [k for k in reopened.data.attributes.keys() if k in ("b230", "b231", "b232", "b233", "b234", "b235", "b236", "b237", "b238")]
     for key in layers:

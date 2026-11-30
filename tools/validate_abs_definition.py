@@ -143,7 +143,7 @@ check('"abs_definition", "Définition abdominale"' in source, "7. le panneau aff
 reset(body)
 human.set_value(body, "abs_definition", 0.8)
 shape = points(body)
-with tempfile.TemporaryDirectory(dir="G:/hl_work/tmp") as directory:
+with tempfile.TemporaryDirectory() as directory:
     path = str(Path(directory) / "abs.blend")
     bpy.ops.wm.save_as_mainfile(filepath=path)
     bpy.ops.wm.open_mainfile(filepath=path)  # les classes restent enregistrées
@@ -155,6 +155,8 @@ with tempfile.TemporaryDirectory(dir="G:/hl_work/tmp") as directory:
     old.interface.remove(next(i for i in old.interface.items_tree if i.item_type == "SOCKET" and i.name == "abs_definition"))
     layer = reopened.data["hl_abs_layer"] if "hl_abs_layer" in reopened.data else None
     abs_layers = [k for k in reopened.data.attributes.keys() if k == "b229"]
+    old.pop("hl_fingerprint", None)  # une bêta précédente ne portait que la signature de structure
+    old["hl_signature"] = human._graph_signature(old)  # une version ancienne porte l'empreinte de SA structure (B01 : sans cela le groupe serait « édité », donc à l'artiste)
     modifier.node_group = old
     human._COMPATIBLE.clear()
     check(human.needs_group_upgrade(reopened), "8. un groupe sans la commande est reconnu comme ancien")

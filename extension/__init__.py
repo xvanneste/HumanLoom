@@ -12,7 +12,7 @@ from bpy_extras.io_utils import ExportHelper, ImportHelper
 from . import anatomy, landmark_sets, character_presets, measurements, geometry_quality, surface_fix, body_profiles, age_shapes, skin_relief, groom, human
 from . import accessories_ui, cloth_ui, crowd, crowd_ui, garments, garments_ui
 from .animation import ui as animation_ui
-from .proportions import CHEST_CONTROLS, BASE_ID, BODY_CONTROLS, FAT_CONTROLS, MUSCLE_CONTROLS, FACE_CONTROLS, CONTROLS, CURRENT_SCHEMA, FACE_COMMANDS, FACE_COMMANDS_FINE, FACE_COMMAND_LABELS, FACE_PRESETS, bind_control, property_name
+from .proportions import CHEST_CONTROLS, BREAST_STRONG_MAX, breast_strong_count, BASE_ID, BODY_CONTROLS, FAT_CONTROLS, MUSCLE_CONTROLS, FACE_CONTROLS, CONTROLS, CURRENT_SCHEMA, FACE_COMMANDS, FACE_COMMANDS_FINE, FACE_COMMAND_LABELS, FACE_PRESETS, bind_control, property_name
 
 # Ancien moteur (schéma 9) : l'asset n'est plus livré dans le paquet (lot 5) ; il n'existe que dans le dépôt, sous tools/data.
 # Dans une extension installée, il est absent : `human_modeling.create` refuse alors de créer un humain de l'ancien moteur.
@@ -431,15 +431,26 @@ class HUMANMODELING_PT_model(bpy.types.Panel):
         body = active_body(context)
         if body is not None and human.is_native(body):
             state = human.modifier_status(body)[0]
+            if state == "incompatible":
+                state = human.group_state(body)  # « old » (version ancienne reconnue) ou « custom » (graphe de l'artiste)
             if state != "ok":
                 box = layout.box()
                 box.alert = state != "renamed"
                 box.label(text={"renamed": "Modificateur « HL Human » renommé.", "missing": "Modificateur « HL Human » absent.",
-                                "duplicate": "Modificateur « HL Human » en double.", "incompatible": "Groupe de nœuds incompatible."}[state], icon="ERROR")
+                                "duplicate": "Modificateur « HL Human » en double.", "old": "Groupe de nœuds ancien.",
+                                "custom": "Graphe personnalisé : non modifié."}[state], icon="ERROR")
                 if state == "renamed":
                     box.operator(human.HUMANLOOM_OT_repair_modifier.bl_idname, icon="TOOL_SETTINGS")
+                elif state in ("old", "custom"):
+                    box.operator(human.HUMANLOOM_OT_upgrade_group.bl_idname, icon="FILE_REFRESH")
             elif body.animation_data is not None:
                 layout.operator(human.HUMANLOOM_OT_facade_animation_to_native.bl_idname, text="Animation indépendante", icon="DRIVER")
+            if human.shared_rig_owner(body) is not None:  # copie Maj+D du corps seul : le squelette reste celui de l'original (audit B07)
+                box = layout.box()
+                box.alert = True
+                box.label(text="Squelette partagé (Maj+D).", icon="ERROR")
+                box.label(text="Supprimez cette copie et utilisez")
+                box.label(text="« Dupliquer le personnage ».")
         if body and (human.is_native(body) or body.data.shape_keys):
             if human.has_control(body, "sex"):
                 human.draw_control(layout, body, "sex", "Morphologie")
@@ -623,6 +634,12 @@ class HUMANMODELING_PT_chest(bpy.types.Panel):
             human.draw_control(layout, body, identifier, label)
         layout.separator()
         human.draw_control(layout, body, CHEST_CONTROLS[-1][0], CHEST_CONTROLS[-1][1])
+        if breast_strong_count(lambda name: human.get_value(body, name)) > BREAST_STRONG_MAX:  # hors de la plage qualifiée (audit B18)
+            box = layout.box()
+            box.alert = True
+            box.label(text="Trop de réglages poussés à fond :", icon="ERROR")
+            box.label(text="la forme peut se déchirer ou se replier.")
+            box.label(text="Gardez 2 réglages au plus > 0,6.")
 
 
 class HUMANMODELING_PT_age(bpy.types.Panel):

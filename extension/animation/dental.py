@@ -564,12 +564,116 @@ def set_dentition(body, mode):
         raise
 
 
+RETIRED_SUFFIX = ".ancien"
+RETIRED_MARKER = "hl_dental_retired"
+
+
+_STRIP_PROPERTIES = ("frame_end", "blend_type", "extrapolation", "blend_in", "blend_out", "use_auto_blend", "mute", "use_reverse", "use_animated_influence", "influence", "strip_time",
+                     "use_animated_time", "use_animated_time_cyclic", "use_sync_length", "scale", "repeat", "action_frame_start", "action_frame_end")
+
+
+def _copy_properties(source, target, names):
+    for name in names:
+        try:
+            setattr(target, name, getattr(source, name))
+        except (AttributeError, TypeError, ValueError, RuntimeError):  # propriété absente ou en lecture seule pour ce type de bande : non essentielle
+            pass
+
+
+def transfer_animation(old_id, new_id):
+    """Reporte TOUT le travail animé d'un bloc de données sur son remplaçant : action active et son slot, bandes NLA (pistes, bandes, slots), pilotes, mélange et extrapolation. Retourne le nombre
+    d'éléments transférés (0 si l'ancien bloc n'avait pas d'animation). L'action n'est pas copiée : le nouveau bloc partage l'action d'origine, qui garde donc son nom et sa vie dans le fichier."""
+    source = old_id.animation_data
+    if source is None:
+        return 0
+    target = new_id.animation_data_create()
+    count = 0
+    _copy_properties(source, target, ("action_extrapolation", "action_blend_type", "action_influence", "use_nla", "use_tweak_mode"))
+    if source.action is not None:
+        target.action = source.action
+        if getattr(source, "action_slot", None) is not None:
+            target.action_slot = source.action_slot
+        count += 1
+    for track in source.nla_tracks:
+        new_track = target.nla_tracks.new()
+        _copy_properties(track, new_track, ("name", "mute", "is_solo", "lock"))
+        for strip in track.strips:
+            new_strip = new_track.strips.new(strip.name, int(strip.frame_start), strip.action)
+            new_strip.frame_start = strip.frame_start
+            _copy_properties(strip, new_strip, _STRIP_PROPERTIES)
+            if getattr(strip, "action_slot", None) is not None:
+                new_strip.action_slot = strip.action_slot
+            count += 1
+    for curve in source.drivers:
+        target.drivers.from_existing(src_driver=curve)
+        count += 1
+    return count
+
+
+def _transfer_part(old, new):
+    """Animation de l'objet et de ses formes (langue : une forme par articulation) + valeurs posées à la main sur les formes de même nom."""
+    count = transfer_animation(old, new)
+    old_keys, new_keys = old.data.shape_keys, new.data.shape_keys
+    if old_keys is not None and new_keys is not None:
+        count += transfer_animation(old_keys, new_keys)
+        for block in old_keys.key_blocks:
+            twin = new_keys.key_blocks.get(block.name)
+            if twin is not None and block.name != "Basis":
+                twin.value = block.value
+                twin.mute = block.mute
+    return count
+
+
+def _retire(parts):
+    """Met les pièces actuelles de côté (renommées, sans marqueur) : elles restent dans la scène jusqu'à la réussite de la régénération, et elles ne sont plus vues par `parts_of` ni `install`."""
+    for obj in parts:
+        obj[RETIRED_MARKER] = obj[MARKER]
+        del obj[MARKER]
+        obj.name += RETIRED_SUFFIX
+        if obj.data is not None and obj.data.users == 1:
+            obj.data.name += RETIRED_SUFFIX
+
+
+def _restore(parts):
+    for obj in parts:
+        obj.name = obj.name[:-len(RETIRED_SUFFIX)] if obj.name.endswith(RETIRED_SUFFIX) else obj.name
+        if obj.data is not None and obj.data.name.endswith(RETIRED_SUFFIX):
+            obj.data.name = obj.data.name[:-len(RETIRED_SUFFIX)]
+        obj[MARKER] = obj[RETIRED_MARKER]
+        del obj[RETIRED_MARKER]
+
+
 def update(body, armature, points=None):
-    """Régénère après un changement de morphologie (tailles, âge, position dans la cavité)."""
+    """Régénère après un changement de morphologie (tailles, âge, position dans la cavité). TOUT OU RIEN (audit B02, B03) : les trois nouvelles pièces sont construites AVANT de toucher aux anciennes ; le
+    travail animé (action, NLA, pilotes, valeurs de la langue) est reporté sur les nouvelles ; les anciennes ne sont retirées qu'ensuite. Sur la moindre erreur, les pièces d'origine sont restituées telles
+    quelles et rien de ce qui a été construit ne reste dans la scène."""
+    old = parts_of(body)
     hint = None
-    for obj in parts_of(body):
+    for obj in old:
         if obj.get("hl_dental_fit"):
             hint = json.loads(obj["hl_dental_fit"]).get("reculee_mm")
             break
-    remove(body)
-    return install(body, armature, points, hint)
+    if not old:
+        return install(body, armature, points, hint)
+    objects_before = {o.session_uid for o in bpy.data.objects}
+    meshes_before = {m.session_uid for m in bpy.data.meshes}
+    _retire(old)
+    try:
+        made = install(body, armature, points, hint)
+        for part in made:
+            twin = next((o for o in old if o[RETIRED_MARKER] == part[MARKER]), None)
+            if twin is not None:
+                _transfer_part(twin, part)
+    except Exception:
+        for obj in [o for o in bpy.data.objects if o.session_uid not in objects_before]:
+            bpy.data.objects.remove(obj, do_unlink=True)
+        for mesh in [m for m in bpy.data.meshes if m.session_uid not in meshes_before and m.users == 0]:
+            bpy.data.meshes.remove(mesh)
+        _restore(old)
+        raise
+    for obj in old:
+        mesh = obj.data
+        bpy.data.objects.remove(obj, do_unlink=True)
+        if mesh is not None and mesh.users == 0:
+            bpy.data.meshes.remove(mesh)
+    return made

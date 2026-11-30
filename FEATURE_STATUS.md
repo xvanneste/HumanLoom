@@ -1,36 +1,23 @@
-# FEATURE_STATUS — État réel des fonctionnalités
+# FEATURE_STATUS — état des fonctionnalités de HumanLoom 1.0.0-beta.2
 
-Base : `codex/groom` @ `443d278`. Seul ce qui a été exécuté est marqué « Validé » (preuves dans TEST_REPORT.md). Un code qui existe n'est pas pour autant opérationnel.
+Candidat à tester (Blender 5.2 uniquement). Cette page remplace l'ancien état de la branche `codex/groom` (périmé : il annonçait le rig absent). Légende : **Validé** = exécuté par un test du banc (`python tools/run_tests.py`) sur un corps natif créé par l'opérateur ; **Partiel** = validé avec une limite écrite ; **Expérimental** = fourni mais NON qualifié, hors périmètre garanti ; **Non testé**. Un test vert ne vaut pas calibration clinique ni jugement visuel : les formes, le groom et le tissu restent à valider à l'œil.
 
 | Domaine | Statut | Preuve ou limite |
 |---|---|---|
-| Création du corps (`human_modeling.create`) | **Validé** (sonde) | 10 582 sommets, 1 UV, 2 yeux enfants, schéma 9 |
-| Réglage de taille (`set_height`) | **Validé fonctionnellement ; test périmé** | Surface évaluée = 1,75 m exactement ; le test lit `dimensions` (1,7508, cage sans Subsurf). Voir ISSUES I-02 |
-| Contrôles morphologiques / mélange de sexe (shape keys + drivers) | **Test en échec, produit non mis en cause** | La formule du test ignore 3 clés actives par défaut (écart 1,8–3,6 cm) ; drivers tous valides. Non confirmé que ces valeurs par défaut sont voulues |
-| Mesures anthropométriques et références (WHO/NHANES) | **Validé** | `validate_measurements.py` |
-| Repères anatomiques, sections, ajustements | **Validé** | `validate_anatomy.py`, `validate_landmark_sets.py` |
-| Contrôle de qualité géométrique (croisements, NaN) | **Validé** | `validate_geometry_quality.py` |
-| Préréglages de personnage (capture/application/JSON) | **Partiel** | Étapes principales passent ; migration legacy non testée (fixture manquante) |
-| Visage, âge apparent, corpulence, muscles régionaux | **Non testé** dans cette passe | Scripts existent ; README : dosage insuffisant des extrêmes de corpulence |
-| Relief de peau, correctifs de surface | **Non testé** | Nécessitent un ancien actif |
-| UV, matériaux de peau | **Partiel / non testé** | 1 couche UV vérifiée ; pas de contrôle de matériaux de peau trouvé |
-| Groom : 11 zones, attache par UV, reconstruction, JSON | **Validé** | `GROOM25_PASS 11 66` |
-| Groom : viewport/rendu indépendants | **Validé** | `QUALITY26_PASS` |
-| Groom : XPBD | **Partiel** | Banc droit sans collision : < 0,1 %. Cheveux courts avec collisions : > 5 % d'allongement sur certains réglages selon `docs/groom.md`. Collisions : non testé (collision29) |
-| Groom : réouverture du `.blend` | **Non testé** | `validate_groom_reopen25.py` exige un fichier absent |
-| Rigging / armature | **Absent** | README : « le rig n'est pas livré » |
-| Vêtements, accessoires, dents | **Absent** (rien trouvé dans `extension/`) | — |
-| Les 48 sliders (corps, corpulence, muscles, visage) | **Partiellement validé** | Tous répondent, valeurs finies, retour à 0 sans résidu. Mais 10 déplacent < 3 mm à ±1 (ISSUES I-13) ; `skin_relief` inactif avant 30 ans |
-| Curseur Morphologie (sexe) | **Validé** | 5 positions, hauteur 1,639 → 1,690 m, valeurs finies |
-| Âge (5/15/30/75 ans) | **Partiellement validé** | Hauteurs monotones et finies ; visuellement 30 ans et 75 ans très proches (`docs/audit/rendu-ages-sexes.png`) ; stature calibrée par `calibrate_age_height` pour les 8 cas sexe × âge |
-| Silhouettes (8 profils) | **Partiellement validé** | Tous s'appliquent ; effet surtout sur la profondeur du buste (0,281 → 0,346 m) ; projection abdominale faible en profil (`rendu-silhouettes-profil-M.png`), en cohérence avec le README |
-| Variation aléatoire (FACE/BODY/ALL) | **Validé** | 6 cas, valeurs finies (qualité visuelle non jugée) |
-| Préréglages JSON : enregistrer/charger | **Validé** | aller-retour exact (0,0 mm) ; mélange à 50 % non linéaire (I-18) |
-| Contrôle du maillage (`check_geometry`) | **Validé** | 68 croisements sur la cage seule, 0 avec les modificateurs par défaut ; 168 si tous les contrôles sont à +1 (I-14, corrigé) |
-| Groom : préréglages dans l'extension | **Validé** | Court : 850 + 240 guides en 1,2 s ; « Pilosité adulte » 9 zones en 2,0 s |
-| Groom : suivi du corps après morphologie et mise à l'échelle | **Validé** | écart racine–surface ≤ 0,22 mm après corpulence/tête/jambes à +1 et taille 1,5 m |
-| Taille (`set_height`) | **Validé** | 0,5 à 3,0 m atteints exactement, sans garde-fou (I-15) |
-| Rechargement (unregister/register ×3) | **Validé** | TEST_REPORT, sondes |
-| Drivers et enregistrement/réouverture d'un corps | **Validé** | 459 drivers valides ; schéma 9 conservé |
-| Undo/redo | **Non testé** | impossible en mode background ; opérateurs déclarent `UNDO` |
-| Installation de l'archive, rendu de l'interface | **Non testé** | — |
+| Humain natif (schéma 10) : création, annulation, façade, sauvegarde, réouverture | **Validé** | `validate_human_*`, `validate_custom_graph_preserved` (un graphe personnalisé n'est jamais remplacé sans choix), `validate_node_group_edits` |
+| Morphologie, âge, corpulence, muscles, 113 entrées du groupe de nœuds | **Validé fonctionnellement** | commandes artistiques, non calibrées cliniquement ; extrêmes de corpulence à doser |
+| Poitrine, cage thoracique, définition abdominale (lot T1) | **Partiel** | plage qualifiée : au plus deux réglages de poitrine au-delà de ±0,6 (au-delà : avertissement, faces pouvant se retourner) ; abdominaux discrets sur la cage féminine par défaut (cage de ~26 mm) |
+| Silhouettes, hauteur directe, préréglages de personnage | **Partiel** | les préréglages n'incluent pas encore les commandes ajoutées au lot T1 |
+| Squelette HumanLoom, poids, mâchoire, yeux, dents et langue | **Validé** | mise à jour automatique sans perte du travail animé de la langue (`validate_tongue_animation_update`, tout ou rien) ; correctifs de flexion coupés par défaut ; épaule levée au-delà de 135° : limite documentée |
+| Duplication d'un personnage | **Validé** | bouton « Dupliquer le personnage » (squelette indépendant, `validate_duplicate_independent`) ; Maj+D du corps seul partage le squelette de l'original : le panneau avertit |
+| Retargeting, bibliothèque d'animations, visage (poses, visèmes, ARKit) | **Partiel** | validé sur fixtures ; les tests sur la bibliothèque privée de l'utilisateur sont IGNORÉS sans elle ; fidélité artistique sur rigs quelconques non établie ; cache de conversion atomique |
+| Vêtements, accessoires | **Validé** sur les pièces testées | tests de pose, couleur, import, transactions |
+| Foule | **Partiel** | mesures d'UNE machine ; génération synchrone ; purge incomplète consignée et retentée (`validate_crowd_purge`) |
+| Tissu des robes (simulation) | **Expérimental** | pénétration mesurée sous le seuil sur neuf couples, mais simulation non qualifiée à l'œil |
+| Groom : 11 zones, présets, curseurs, réouverture | **Validé** | présets multizones tout ou rien, sculpture jamais écrasée sans reconstruction explicite (copie récupérable), minuteur conforme (`validate_groom_transactions`) |
+| Groom : physique XPBD | **Expérimental, NON qualifié** | le test de collision `validate_groom_collision29` échoue (étirement 7,3 % pour 5 % exigés, pénétration 1,9 mm) ; hors du périmètre garanti de la bêta ; choix caché sauf case « Fonctions expérimentales » des préférences ; le banc le rapporte à part, jamais OK |
+| Installation, identité du candidat | **Validé** | `validate_install` ; version unique par candidat, zip + SHA-256 publiés ensemble (`tools/publish_build.py`) ; deuxième machine non testée |
+| Undo/Redo interactif (création, squelette, vêtement, duplication) | **Validé** en vraie fenêtre | `validate_undo_gui` : un Ctrl+Z revient exactement à l'état d'avant, Ctrl+Maj+Z le rétablit ; les autres opérations ne sont pas exercées |
+| Autres systèmes que Windows, reconstruction des assets depuis des entrées vierges | **Non testé** | voir `docs/construction-des-assets.md` |
+
+Détail, limites mesurées et historique : `NOTES_DE_VERSION_1.0.0-beta.md`, `AUDIT_PREPARATION.md`.

@@ -353,15 +353,55 @@ def conversion_cache_key(source, target, links, options, motion, action_key):
     return "pose-v4-" + digest.hexdigest()
 
 
+def _json_ready(value):
+    if isinstance(value, dict):
+        return {str(k): _json_ready(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_ready(v) for v in value]
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    return value if isinstance(value, (str, int, float, bool)) or value is None else str(value)
+
+
 def cache_save(directory, key, result):
+    """Écrit le cache de façon ATOMIQUE (fichier temporaire puis remplacement) : une panne ne laisse ni fichier final partiel ni fichier temporaire, et un cache valide existant reste intact (audit B12).
+    Le rapport du calcul (avertissements, diagnostics) est conservé avec les données."""
+    import json
+    import os
     path = Path(directory) / "retarget"
     path.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(path / f"{key}.npz", quat=result.quat.astype(np.float32), loc=result.loc.astype(np.float32))
+    final = path / f"{key}.npz"
+    temporary = path / f"{key}.{os.getpid()}.partiel"
+    try:
+        with open(temporary, "wb") as handle:
+            np.savez_compressed(handle, quat=result.quat.astype(np.float32), loc=result.loc.astype(np.float32),
+                                report=np.frombuffer(json.dumps(_json_ready(result.report), ensure_ascii=False).encode("utf-8"), dtype=np.uint8))
+        os.replace(temporary, final)
+    except BaseException:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def cache_load(directory, key):
+    """Résultat mis en cache, ou None s'il est absent OU INVALIDE (tronqué, vide, illisible, non fini, dimensions incohérentes) : l'appelant recalcule. Ne lève jamais pour un fichier de cache défectueux."""
+    import json
     path = Path(directory) / "retarget" / f"{key}.npz"
     if not path.is_file():
         return None
-    data = np.load(path)
-    return retarget.Result(data["quat"].astype(float), data["loc"].astype(float), {"cache": True})
+    try:
+        with np.load(path) as data:
+            quat, loc = data["quat"].astype(float), data["loc"].astype(float)
+            report = json.loads(bytes(data["report"]).decode("utf-8")) if "report" in data.files else {}
+    except Exception:  # noqa: BLE001 : BadZipFile, EOFError, ValueError, OSError, KeyError… un cache n'est qu'une optimisation
+        return None
+    if (quat.ndim != 3 or quat.shape[2] != 4 or loc.ndim != 3 or loc.shape[2] != 3 or quat.shape[:2] != loc.shape[:2] or quat.shape[0] < 1
+            or not np.isfinite(quat).all() or not np.isfinite(loc).all()):
+        return None
+    report = report if isinstance(report, dict) else {}
+    report["cache"] = True
+    return retarget.Result(quat, loc, report)

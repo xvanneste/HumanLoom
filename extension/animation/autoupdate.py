@@ -139,7 +139,7 @@ def scan_all():
 
 def _scan_timer():
     for obj in bpy.data.objects:  # scènes enregistrées avec un ancien groupe de nœuds : mise à niveau silencieuse (forme au neutre inchangée)
-        if human.is_native(obj) and human.needs_group_upgrade(obj):
+        if human.is_native(obj) and human.group_state(obj) == "old":  # un graphe personnalisé (« custom ») n'est JAMAIS touché ici : la mise à niveau est un choix explicite de l'artiste (audit B01)
             try:
                 human.upgrade_node_group(obj)
             except Exception as error:  # noqa: BLE001

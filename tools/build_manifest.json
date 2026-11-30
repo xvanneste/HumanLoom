@@ -2,6 +2,8 @@
  "etapes": [
   {
    "id": "nodes",
+   "rang": 1,
+   "ordre_confirme": false,
    "script": "build_human_nodes.py",
    "sorties": [
     "extension/data/human_nodes.blend"
@@ -11,6 +13,8 @@
   },
   {
    "id": "unfold",
+   "rang": 2,
+   "ordre_confirme": false,
    "script": "build_human_unfold.py",
    "entrees": [
     "extension/data/human_nodes.blend"
@@ -23,6 +27,8 @@
   },
   {
    "id": "face_layers",
+   "rang": 3,
+   "ordre_confirme": false,
    "script": "build_face_layers.py",
    "entrees": [
     "extension/data/human_nodes.blend"
@@ -35,6 +41,8 @@
   },
   {
    "id": "face_expr",
+   "rang": 4,
+   "ordre_confirme": false,
    "script": "build_face_expr.py",
    "entrees": [
     "extension/data/human_nodes.blend"
@@ -47,6 +55,8 @@
   },
   {
    "id": "face_smile",
+   "rang": 5,
+   "ordre_confirme": false,
    "script": "build_face_smile.py",
    "entrees": [
     "extension/data/human_nodes.blend"
@@ -59,6 +69,8 @@
   },
   {
    "id": "sockets",
+   "rang": 6,
+   "ordre_confirme": false,
    "script": "build_human_sockets.py",
    "entrees": [
     "extension/data/human_nodes.blend"
@@ -70,6 +82,8 @@
   },
   {
    "id": "eyes",
+   "rang": 7,
+   "ordre_confirme": false,
    "script": "build_human_eyes.py",
    "entrees": [
     "tools/data/realistic.blend"
@@ -80,6 +94,8 @@
   },
   {
    "id": "rig",
+   "rang": 8,
+   "ordre_confirme": false,
    "script": "build_human_rig.py",
    "entrees": [
     "extension/data/human_nodes.blend"
@@ -92,6 +108,8 @@
   },
   {
    "id": "jaw",
+   "rang": 9,
+   "ordre_confirme": false,
    "script": "build_human_jaw.py",
    "entrees": [
     "extension/data/human_nodes.blend"
@@ -99,14 +117,81 @@
    "sorties": [
     "extension/data/human_jaw_weights.npz"
    ]
+  },
+  {
+   "id": "hinges",
+   "rang": 10,
+   "ordre_confirme": false,
+   "script": "build_hinge_correctives.py",
+   "entrees": [
+    "extension/data/human_nodes.blend",
+    "extension/data/human_rig_weights.npz"
+   ],
+   "sorties": [
+    "extension/data/human_rig_hinges.npz"
+   ],
+   "ordre": "à confirmer",
+   "note": "poids des correctifs de charnière (coude, genou) calculés pour le corps par défaut ; à régénérer après toute modification de la forme par défaut (non refait pour le lot T1)"
+  },
+  {
+   "id": "symmetrize",
+   "rang": 11,
+   "ordre_confirme": true,
+   "script": "build_symmetrize_layers.py",
+   "entrees": [
+    "extension/data/human_nodes.blend",
+    "extension/data/human_rig_weights.npz"
+   ],
+   "sorties": [
+    "extension/data/human_nodes.blend"
+   ],
+   "ordre": "T1 : 1re étape, option --thorax",
+   "note": "symétrise les couches du corps (tronc haut) ; la table miroir vient des poids du rig"
+  },
+  {
+   "id": "abs_definition",
+   "rang": 12,
+   "ordre_confirme": true,
+   "script": "build_abs_definition.py",
+   "entrees": [
+    "extension/data/human_nodes.blend"
+   ],
+   "sorties": [
+    "extension/data/human_nodes.blend",
+    "extension/data/human_sockets.json"
+   ],
+   "ordre": "T1 : 2e étape"
+  },
+  {
+   "id": "breast",
+   "rang": 13,
+   "ordre_confirme": true,
+   "script": "build_breast_controls.py",
+   "entrees": [
+    "extension/data/human_nodes.blend",
+    "extension/data/human_rig_weights.npz"
+   ],
+   "sorties": [
+    "extension/data/human_nodes.blend",
+    "extension/data/human_sockets.json"
+   ],
+   "ordre": "T1 : 3e étape"
   }
+ ],
+ "donnees_editees_a_la_main": {
+  "extension/data/human_symmetry.json": "contrat de symétrie (bornes, zones) ; vérifié par validate_human_nodes et validate_silhouettes"
+ },
+ "entrees_externes": [
+  "tools/data/realistic.blend"
  ],
  "empreintes_sha256": {
   "extension/data/human_eyes.blend": "325dab1a240042f60ff7056a31c08f3fd00407a21cdc46a7898b86bd1ab27d18",
   "extension/data/human_jaw_weights.npz": "db7d5d57e968a4b2e3605439a31d02f9bd215a54d5882d97f13d75044ca1ee24",
   "extension/data/human_nodes.blend": "017e1141019ec5e211c5deb5f256f3f2e15ff3b7a877b1c26f9897fff62169be",
   "extension/data/human_rig_anchors.json": "cdc199d28ae2f8c54353d333da8aeb7f79712f0aa217776128a1cd783e6bd9ed",
+  "extension/data/human_rig_hinges.npz": "44b02341ca5c744582935a78728b84a099e35fb4a97ef703909ffedcfd3f4954",
   "extension/data/human_rig_weights.npz": "0233628493c03b18990e542497fd1a6274a53ebe77b4314141425de080579d4e",
-  "extension/data/human_sockets.json": "23b91c48c3c5729d204c195f4d629ef105e19912d78d0b87bcd08229722c27ed"
+  "extension/data/human_sockets.json": "688a745a8a078ddc21dde9b7f3d59fba1865f5671c914483e744b534fc989d4e",
+  "extension/data/human_symmetry.json": "d304b9527a66f1e4cc2dd2b0e9faaa16e7d36378fcf29d8b9d46e84f30e4067d"
  }
 }

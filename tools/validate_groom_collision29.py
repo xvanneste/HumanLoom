@@ -37,7 +37,7 @@ def penetration(curves):
 for frame in range(2,14):
  scene.frame_set(frame);ps=coords();ls=np.array([np.linalg.norm(np.diff(p,axis=0),axis=1).sum() for p in ps]);depth,bad=penetration(ps)
  row={'frame':frame,'max_stretch':float(abs(ls/lens-1).max()),'root_motion_mm':float(np.linalg.norm(np.array([p[0] for p in ps])-roots,axis=1).max()*1000),'mean_tip_z_mm':float((np.array([p[-1] for p in ps])-tips)[:,2].mean()*1000),'max_depth_mm':depth,'penetrating_guides':bad}
- assert all(np.isfinite(p).all() for p in ps) and row['max_stretch']<.05,row
+ assert all(np.isfinite(p).all() for p in ps) and row['max_stretch']<.05 and row['max_depth_mm']<1.0,row  # pénétration < 1 mm : critère INDÉPENDANT de l'étirement (audit B14)
  report['frames'].append(row);print('CONTACT29',row,flush=True)
  (OUT/'native-contacts.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
 # Freeze native coordinates, keeping current-surface interpolation and no second follow.

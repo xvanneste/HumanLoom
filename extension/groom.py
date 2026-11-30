@@ -51,7 +51,22 @@ def body_from(context):
 
 
 def find(body,region):
-    return next((o for o in body.children if o.type=='CURVES' and o.get('hl_groom_region')==region),None)
+    return next((o for o in body.children if o.type=='CURVES' and o.get('hl_groom_region')==region and not o.get('hl_staged')),None)  # une zone « en attente » (lot d'un préréglage non validé) n'est pas encore la zone
+
+
+def experimental_enabled(context=None):
+    """Case « Fonctions expérimentales » des préférences de l'extension (fausse par défaut, et fausse si les préférences sont indisponibles)."""
+    try:
+        return bool((context or bpy.context).preferences.addons[__package__].preferences.experimental)
+    except (KeyError, AttributeError, TypeError):
+        return False
+
+
+def physics_ui_state(physics,enabled):
+    """Présentation du choix de physique (audit B14) : « hidden » (XPBD non qualifié, choix caché), « selector » (case expérimentale cochée), « selector_warning » (la zone UTILISE déjà XPBD alors que la case est
+    décochée : valeur conservée, signalée en rouge, retour possible au suivi du corps)."""
+    if enabled:return 'selector'
+    return 'selector_warning' if physics=='XPBD' else 'hidden'
 
 
 def set_input(mod,name,value,kind=None):
@@ -389,7 +404,8 @@ def discard(hair):
         if mat and mat.get('hl_owned') and mat.users==0:bpy.data.materials.remove(mat)
 
 
-def build(body,region,cfg):
+def build(body,region,cfg,stage=None):
+    """Construit la zone. `stage` (liste) : la nouvelle zone est PRÉPARÉE sans retirer l'ancienne ; `commit_staged(stage)` fait ensuite le remplacement (audit B09 : lot de zones tout ou rien)."""
     validate(cfg)
     if bpy.app.version[:2]!=(5,2):raise ValueError('HumanLoom nécessite Blender 5.2.')
     if not (human.is_native(body) or (human.is_legacy(body) and body.data.get('human_modeling_schema',0)>=9)):raise ValueError('Une base HumanLoom à jour est nécessaire.')
@@ -455,12 +471,33 @@ def build(body,region,cfg):
         for obj in selected:
             if obj.name in bpy.context.view_layer.objects:obj.select_set(True)
         if active and active.name in bpy.context.view_layer.objects:bpy.context.view_layer.objects.active=active
-    if old:
-        was_active=active==old;was_selected=old in selected
-        discard(old)
-        if was_selected:hair.select_set(True)
-        if was_active:bpy.context.view_layer.objects.active=hair
+    if stage is not None:
+        hair['hl_staged']=True;stage.append((hair,old,bool(old) and active==old,bool(old) and old in selected));return hair
+    if old:_replace(hair,old,active==old,old in selected)
     return hair
+
+
+def _replace(hair,old,was_active,was_selected):
+    """Remplace l'ancienne zone par la nouvelle. Si l'ancienne a pu être SCULPTÉE (empreinte des guides absente, différente, ou zone marquée « à reconstruire »), ses guides sont gardés dans un bloc de données
+    de sauvegarde (utilisateur factice, nom « HumanLoom · sauvegarde … ») récupérable depuis Fichier > Gérer les données (audit B10)."""
+    if old is None:
+        hair.pop('hl_staged',None);return
+    stored=old.get('hl_guides_hash')
+    if old.data is not None and (stored is None or old.get('hl_needs_rebuild') or stored!=_guides_hash(old)):
+        old.data.name='HumanLoom · sauvegarde '+LABELS.get(old.get('hl_groom_region'),'zone')+' (guides)'
+        old.data.use_fake_user=True
+        hair['hl_backup']=old.data.name
+    discard(old)
+    hair.pop('hl_staged',None)
+    if was_selected:hair.select_set(True)
+    if was_active:bpy.context.view_layer.objects.active=hair
+
+
+def commit_staged(stage):
+    """Valide un lot préparé par `build(..., stage=...)` : chaque nouvelle zone remplace l'ancienne."""
+    for hair,old,was_active,was_selected in stage:
+        _replace(hair,old,was_active,was_selected)
+    stage.clear()
 
 
 DEFAULT_AMOUNT={'BROWS':.5,'BEARD':.6,'MOUSTACHE':.6,'CHEST':.35,'ABDOMEN':.35,'BACK':.3,'ARMS':.35,'LEGS':.35,'AXILLA':.5,'PUBIC':.5}  # intensité par défaut (retour du premier test humain : sourcils, barbe et poils du corps trop marqués) ; cheveux = 1
@@ -486,7 +523,13 @@ def _touched(self,context):
     hair=self.id_data
     if _BUSY['on'] or not isinstance(hair,bpy.types.Object) or hair.type!='CURVES':return
     _PENDING.add(hair.name)
-    if not bpy.app.timers.is_registered(process_pending):bpy.app.timers.register(process_pending,first_interval=REFRESH_DELAY)
+    if not bpy.app.timers.is_registered(_timer):bpy.app.timers.register(_timer,first_interval=REFRESH_DELAY)
+
+
+def _timer():
+    """Rappel du minuteur Blender : il doit retourner None ou un nombre (audit B11) ; le détail des zones traitées reste disponible via `process_pending()`."""
+    process_pending()
+    return None
 
 
 def process_pending():
@@ -501,7 +544,7 @@ def process_pending():
         _BUSY['on']=True
         try:
             if changed_geometry:
-                if hair.get('hl_guides_hash') and hair['hl_guides_hash']!=_guides_hash(hair):
+                if hair.get('hl_guides_hash') is None or hair['hl_guides_hash']!=_guides_hash(hair):  # empreinte ABSENTE (zone d'une ancienne bêta) = sculpture possible : jamais d'écrasement automatique (audit B10)
                     hair['hl_needs_rebuild']=True
                 else:
                     build(body,hair['hl_groom_region'],cfg);done.append(name)
@@ -653,7 +696,7 @@ class HL_OT_groom_preset(bpy.types.Operator):
     def execute(self,context):
         body=body_from(context)
         regions=PRESET_REGIONS[self.preset]
-        created=[];replaced=0
+        created=[];replaced=0;stage=[]
         try:
             for region in regions:
                 if find(body,region) and not self.replace:continue
@@ -662,11 +705,14 @@ class HL_OT_groom_preset(bpy.types.Operator):
                     cfg.update({'length':{'SHORT':.055,'LONG':.30,'CURLY':.13,'COILY':.10}.get(self.preset,.055),'nature':{'CURLY':.5,'COILY':1.}.get(self.preset,.08),'style':'PARTED' if self.preset=='LONG' else 'SWEPT'})
                 if self.preset=='STUBBLE':cfg.update(length=.003,nature=0.)
                 replaced+=1 if find(body,region) else 0
-                created.append(build(body,region,cfg))
-            if self.preset in HEAD_PRESETS and not find(body,'BROWS'):created.append(build(body,'BROWS',defaults('BROWS')))  # les sourcils manquants accompagnent une coiffure (comme avant) ; des sourcils existants ne sont jamais touchés par une coiffure
-        except (ValueError,RuntimeError,OSError,KeyError) as error:
+                created.append(build(body,region,cfg,stage=stage))
+            if self.preset in HEAD_PRESETS and not find(body,'BROWS'):created.append(build(body,'BROWS',defaults('BROWS'),stage=stage))  # les sourcils manquants accompagnent une coiffure (comme avant) ; des sourcils existants ne sont jamais touchés par une coiffure
+            commit_staged(stage)  # TOUT OU RIEN (audit B09) : les anciennes zones ne sont remplacées qu'une fois TOUTES les nouvelles construites
+        except Exception as error:  # noqa: BLE001 : la scène doit retrouver son état initial quelle que soit la panne
             for hair in created:
-                if hair and hair.name in bpy.data.objects:discard(hair)
+                if hair and hair.name in bpy.data.objects and hair.get('hl_staged'):  # seules les zones encore en attente sont retirées : les anciennes n'ont jamais été touchées
+                    try:discard(hair)
+                    except (ReferenceError,RuntimeError):pass
             self.report({'ERROR'},str(error));return {'CANCELLED'}
         if not created:self.report({'INFO'},'Aucune zone créée : toutes les zones de ce préréglage existent déjà (mode « Ajouter »). Passez en mode « Remplacer » pour les reconstruire.');return {'FINISHED'}
         self.report({'INFO'},f'{len(created)} zone(s) créée(s)'+(f' dont {replaced} remplacée(s)' if replaced else '')+' : '+', '.join(LABELS[h['hl_groom_region']] for h in created)+'.');return {'FINISHED'}
@@ -774,7 +820,14 @@ class HL_PT_groom(bpy.types.Panel):
         box=layout.box();box.label(text='Matériau des fibres')
         for line in render_warnings(context.scene):box.label(text=line,icon='ERROR')
         for name in ('color','grey','roughness','visible'):box.prop(cfg,name)
-        box=layout.box();box.prop(cfg,'physics')
+        box=layout.box();ui_state=physics_ui_state(cfg.physics,experimental_enabled(context))
+        if ui_state=='hidden':
+            box.label(text='Suivi du corps, sans gravité')
+            box.label(text='La physique XPBD est expérimentale :',icon='INFO');box.label(text='Préférences > Extension HumanLoom')
+        else:
+            if ui_state=='selector_warning':
+                warn=box.box();warn.alert=True;warn.label(text='XPBD expérimental, non qualifié :',icon='ERROR');warn.label(text='Étirement ou traversée du corps.');warn.label(text='Repassez en suivi sans physique.')
+            box.prop(cfg,'physics')
         mode=input_value(hair.modifiers['HumanLoom · suivi 5.2'],'Mode')
         box.label(text='Actif : gravité XPBD' if mode=='Physics (Experimental)' else 'Actif : suivi du corps, sans gravité',icon='INFO')
         if cfg.physics=='XPBD':

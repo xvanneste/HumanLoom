@@ -1,4 +1,4 @@
-# HumanLoom 1.0.0-beta — procédure de test (de l'installation aux vérifications visuelles)
+# HumanLoom 1.0.0-beta.2 — procédure de test (de l'installation aux vérifications visuelles)
 
 Version à TESTER, pas une version finale. Blender 5.2 uniquement. Durée : 2 à 3 h pour tout, 30 min pour le parcours minimal (phases 0 à 4).
 Chaque test a un **résultat attendu** et une case à cocher. Notez tout écart dans la fiche de la phase 12.
@@ -13,7 +13,7 @@ $env:BLENDER_USER_RESOURCES = "G:\hl_test_blender"; & 'C:/Program Files/Blender 
 ```
 
 Tout ce que Blender installe ou configure va dans `G:\hl_test_blender`. Pour repartir de zéro : fermez Blender et supprimez ce dossier.
-3. Fichier à installer : `G:\hl_work\install_final2\build\human_modeling-1.0.0-beta.zip` (21,7 Mo). Si vous voulez le reconstruire : dossier `extension/`, commande `blender --command extension build`.
+3. Fichier à installer : le zip `human_modeling-1.0.0-beta.2.zip` **publié avec son fichier `human_modeling-1.0.0-beta.2.zip.sha256`** (même dossier, livrés ensemble ; le numéro de version change à CHAQUE nouveau candidat : un zip du même nom ne peut donc pas être un autre contenu). **Avant d'installer, vérifiez l'empreinte** : `Get-FileHash .\human_modeling-1.0.0-beta.2.zip -Algorithm SHA256` doit afficher exactement la valeur du fichier `.sha256` ; sinon, ne l'installez pas. Pour le reconstruire vous-même : dossier `extension/`, commande `blender --command extension build`, puis `python tools/publish_build.py <zip> <dossier_de_publication>`.
 4. Gardez sous la main le dossier de votre **bibliothèque d'animations** (celui qui contient `inventory.json`).
 
 - [ ] Blender 5.2 démarre dans l'environnement isolé, sans extension HumanLoom (Préférences ▸ Extensions ▸ Installées).
@@ -24,9 +24,9 @@ Tout ce que Blender installe ou configure va dans `G:\hl_test_blender`. Pour rep
 2. Activer **HumanLoom** si ce n'est pas automatique.
 3. Dans les préférences de l'extension : **Dossier de bibliothèque** = votre dossier d'animations ; **Dossier de cache** : laisser vide.
 
-**Attendu** : aucune erreur dans la console système (Fenêtre ▸ Basculer la console système) ; l'extension s'affiche en version **1.0.0-beta** ; un onglet **Humain** apparaît dans la barre latérale de la vue 3D (touche N).
+**Attendu** : aucune erreur dans la console système (Fenêtre ▸ Basculer la console système) ; l'extension s'affiche en version **1.0.0-beta.2** ; un onglet **Humain** apparaît dans la barre latérale de la vue 3D (touche N).
 
-- [ ] Version affichée 1.0.0-beta
+- [ ] Version affichée 1.0.0-beta.2
 - [ ] Onglet Humain présent
 - [ ] Aucune erreur dans la console
 
@@ -73,7 +73,7 @@ Faites chaque opération puis **Ctrl+Z** (Annuler) puis **Ctrl+Shift+Z** (Rétab
 3. Changez la morphologie (corpulence, taille). Le statut doit passer à **Obsolète** ; cliquez **Mettre à jour le squelette**.
 4. Changez le **sexe** ou l'**âge** : **les dents, la gencive et la langue doivent se mettre à jour AUTOMATIQUEMENT** (environ 1 s après le dernier réglage).
 5. Ouvrez la bouche (mâchoire, 10° puis 20°) : la fente de la bouche ne doit pas être une bande plate à 10° (bouche ovale).
-6. **Dupliquer** l'humain (Maj+D) : le squelette doit être copié aussi.
+6. **Dupliquer** l'humain avec le bouton **Dupliquer le personnage** (panneau Humain, onglet Humain de la barre latérale) : le squelette est copié aussi et la copie se pose indépendamment de l'original (tournez un os de la copie : l'original ne bouge pas). **N'utilisez pas Maj+D** sur le corps seul : Blender ne copie alors ni le squelette, ni les yeux, ni la pilosité, et la copie reste déformée par le squelette de l'original (le panneau Humain l'indique).
 7. **Retirer le squelette** : armature, groupes de poids et modificateur disparaissent.
 
 **À regarder à l'œil** : plis au coude/genou (corrects sans correctifs, c'est voulu), épaule levée vers l'avant au-delà de 135° (**limite connue**, voir phase 12), dents qui suivent la morphologie.
@@ -82,7 +82,7 @@ Faites chaque opération puis **Ctrl+Z** (Annuler) puis **Ctrl+Shift+Z** (Rétab
 - [ ] Mise à jour après changement de morphologie
 - [ ] Dents/langue automatiques après changement de sexe/âge
 - [ ] Bouche ovale à 10°
-- [ ] Duplication copie le squelette
+- [ ] « Dupliquer le personnage » copie le squelette, pose indépendante de la copie
 - [ ] Retrait propre
 
 ## Phase 5 — Animations et retargeting (30 min)
@@ -178,7 +178,7 @@ Rendu Cycles/EEVEE d'un humain + vêtement + cheveux ; export FBX ou glTF si vou
 À remplir et à me renvoyer (copier-coller ici) :
 
 ```
-Version : 1.0.0-beta          Date :            Machine / GPU / RAM :
+Version : 1.0.0-beta.2 (SHA-256 du zip : ........)          Date :            Machine / GPU / RAM :
 Phases réussies :
 Phases avec problème : (phase, étape, ce que vous avez vu, capture d'écran si possible)
 Annuler/Rétablir : tout OK / cas qui posent problème :

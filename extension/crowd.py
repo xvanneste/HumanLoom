@@ -924,13 +924,90 @@ def _restore_old(scene, links, had_record, record):
         del scene[KEY]
 
 
+PENDING_PURGE_KEY = "hl_crowd_pending_purge"  # restes d'une purge incomplète (audit ANI-018) : [[collection de bpy.data, nom], ...] sur la scène ; retentés à la prochaine opération de foule
+
+
+def _batch_remove(ids):
+    bpy.data.batch_remove(ids=ids)
+
+
+def _remove_one(kind, item):
+    getattr(bpy.data, kind).remove(item, do_unlink=True) if kind == "objects" else getattr(bpy.data, kind).remove(item)
+
+
+def _collection_of(item):
+    """Nom de la collection de `bpy.data` qui contient ce type de bloc (objects, meshes, actions…)."""
+    identifier = type(item).bl_rna.identifier
+    for prop in bpy.data.bl_rna.properties:
+        if prop.type == "COLLECTION" and getattr(prop.fixed_type, "identifier", "") == identifier:
+            return prop.identifier
+    raise KeyError(identifier)
+
+
+def _record_pending(entries):
+    scene = bpy.context.scene
+    known = json.loads(scene.get(PENDING_PURGE_KEY, "[]"))
+    scene[PENDING_PURGE_KEY] = json.dumps(known + [e for e in entries if e not in known])
+
+
+def pending_purge(scene=None):
+    """Nombre de restes d'une purge incomplète encore à retirer."""
+    scene = scene or bpy.context.scene
+    return len(json.loads(scene.get(PENDING_PURGE_KEY, "[]")))
+
+
+def purge_pending(scene=None):
+    """Retente le retrait des restes d'une purge incomplète (jamais un bloc encore utilisé hors de la foule : il est écarté de la liste). Retourne le nombre de restes qui subsistent."""
+    scene = scene or bpy.context.scene
+    remaining = []
+    for kind, name in json.loads(scene.get(PENDING_PURGE_KEY, "[]")):
+        item = getattr(bpy.data, kind).get(name)
+        if item is None:
+            continue
+        if bpy.data.user_map(subset=[item]).get(item):  # redevenu utilisé : ce n'est plus un reste de la foule, on ne le touche pas
+            continue
+        try:
+            _remove_one(kind, item)
+        except Exception:  # noqa: BLE001
+            remaining.append([kind, name])
+    if remaining:
+        scene[PENDING_PURGE_KEY] = json.dumps(remaining)
+    elif PENDING_PURGE_KEY in scene:
+        del scene[PENDING_PURGE_KEY]
+    return len(remaining)
+
+
 def _purge(ids):
-    # Une fois l'opération publiée, Blender ne peut pas recréer l'identité d'un ID supprimé.
+    """Retire les blocs devenus inutiles APRÈS la publication de l'opération (Blender ne recrée pas l'identité d'un bloc supprimé). Si le retrait groupé échoue, chaque bloc est retenté seul ; ce qui ne peut
+    pas être retiré est CONSIGNÉ sur la scène (`PENDING_PURGE_KEY`) pour être retenté (`purge_pending`, appelé au début de la génération et de l'effacement) au lieu de rester sans trace (audit ANI-018). Les
+    blocs encore utilisés ailleurs ne sont jamais dans `ids` (voir `_unused_ids`)."""
+    ids = list(ids)
+    if not ids:
+        return
     try:
-        if ids:
-            bpy.data.batch_remove(ids=ids)
-    except Exception as error:
-        raise CleanupError(f"Opération de foule publiée, purge incomplète : {error}") from error
+        _batch_remove(ids)
+        return
+    except Exception as error:  # noqa: BLE001
+        batch_error = error
+    leftovers = []
+    ordered = []
+    for item in ids:
+        try:
+            ordered.append((_collection_of(item), item.name, item))
+        except (ReferenceError, KeyError):  # déjà retiré par le lot partiel
+            continue
+    for kind, name, item in sorted(ordered, key=lambda row: row[0] != "objects"):  # les objets d'abord : leurs données deviennent alors libres
+        if not hasattr(getattr(bpy.data, kind), "remove"):
+            continue  # les clés de forme (shape_keys) partent avec leur maillage : elles n'ont pas de retrait propre
+        try:
+            _remove_one(kind, item)
+        except ReferenceError:
+            continue
+        except Exception:  # noqa: BLE001
+            leftovers.append([kind, name])
+    if leftovers:
+        _record_pending(leftovers)
+        raise CleanupError(f"Opération de foule publiée, purge incomplète : {len(leftovers)} bloc(s) restent, consignés pour une nouvelle tentative (« {batch_error} »).") from batch_error
 
 
 def _view_states(scene):
@@ -1138,6 +1215,8 @@ def generate(context, spec, replace=False, cancel=None, progress=None):
 def _generate(context, spec, replace):
     _check_build_context(context)
     scene = context.scene
+    if scene.get(PENDING_PURGE_KEY):
+        purge_pending(scene)  # restes d'une purge précédente incomplète (audit ANI-018)
     if scene.get(KEY) and not replace:
         raise ValueError("Une foule figée existe déjà : « Régénérer » est la seule façon de la modifier.")
     if isinstance(spec, dict) and spec.get("fps_scene", True):
@@ -1175,6 +1254,8 @@ def clear(scene):
     if bpy.context.scene == scene and bpy.context.mode != "OBJECT":
         raise ValueError("L'effacement de la foule requiert le mode Objet.")
     _refuse_active_cloth(members_of(scene))
+    if scene.get(PENDING_PURGE_KEY):
+        purge_pending(scene)
     links, _ = _old_links(scene, members_of(scene), bpy.data.user_map())
     if any(obj.mode != "OBJECT" for obj in links):
         raise ValueError("L'effacement de la foule requiert le mode Objet.")

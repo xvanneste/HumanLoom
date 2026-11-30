@@ -66,16 +66,23 @@ class HumanStateError(ValueError):
     """Le corps natif est dans un état que l'extension ne peut pas piloter (modificateur absent, dupliqué ou remplacé)."""
 
 
-_COMPATIBLE = {}  # session_uid du groupe -> le groupe porte toutes les entrées attendues
+_COMPATIBLE = {}  # session_uid du groupe -> (nombre d'éléments de l'interface, instant du dernier contrôle complet, le groupe porte toutes les entrées attendues)
+RECHECK_SECONDS = 0.5  # le contrôle COMPLET des identifiants (~0,1 ms) est refait au plus toutes les 0,5 s ; entre deux, le nombre d'éléments détecte tout ajout ou retrait
 
 
 def _compatible(group):
-    """Le groupe de nœuds expose-t-il toutes les entrées de « HL Human » (par identifiant de socket, pas par nom de groupe) ?"""
+    """Le groupe de nœuds expose-t-il toutes les entrées de « HL Human » (par identifiant de socket, pas par nom de groupe) ? Le diagnostic est mémorisé MAIS invalidé : immédiatement si le nombre d'éléments de
+    l'interface change (retrait ou ajout), et par un contrôle complet toutes les `RECHECK_SECONDS` (remplacement d'une entrée par une autre, à nombre égal) : un état périmé ne présente jamais comme valide
+    un corps dont une entrée vient d'être retirée (audit B05)."""
+    import time
     key = group.session_uid
-    if key not in _COMPATIBLE:
+    size = len(group.interface.items_tree)
+    now = time.monotonic()
+    cached = _COMPATIBLE.get(key)
+    if cached is None or cached[0] != size or now - cached[1] > RECHECK_SECONDS:
         have = {item.identifier for item in group.interface.items_tree if item.item_type == "SOCKET" and item.in_out == "INPUT"}
-        _COMPATIBLE[key] = all(values[0] in have for values in sockets().values())
-    return _COMPATIBLE[key]
+        cached = _COMPATIBLE[key] = (size, now, all(values[0] in have for values in sockets().values()))
+    return cached[2]
 
 
 def modifier_status(obj):
@@ -95,49 +102,128 @@ _STATE_MESSAGES = {
     "missing": "le modificateur « HL Human » est absent",
     "duplicate": "plusieurs modificateurs portent le groupe « HL Human » (supprimez la copie)",
     "incompatible": "le modificateur « HL Human » utilise un groupe de nœuds qui n'a pas les entrées attendues",
+    "old": "le modificateur « HL Human » utilise une version ancienne du groupe de nœuds (mettez-le à niveau : le panneau Humain propose le bouton)",
+    "custom": "le modificateur « HL Human » porte un graphe de nœuds personnalisé qui n'a pas les entrées attendues ; il n'est pas modifié (la mise à niveau explicite du panneau Humain le conserve)",
 }
 
 
+def _input_ids(group):
+    return {item.identifier for item in group.interface.items_tree if item.item_type == "SOCKET" and item.in_out == "INPUT"}
+
+
+KNOWN_SOURCE_MIN_NODES = 500  # le groupe livré compte ~7 000 nœuds : un graphe plus petit n'est jamais une version du groupe livré
+
+
+def is_known_source(group):
+    """Le groupe est-il une version ANCIENNE ET INTACTE du groupe livré « HL Human » (donc remplaçable sans perte) ? Critères cumulés : local ; nom « HL Human » (ou copie numérotée) ; ordre de grandeur du
+    graphe (`KNOWN_SOURCE_MIN_NODES`) ; AUCUNE entrée étrangère (chaque entrée est une entrée connue de « HL Human » ou la géométrie) ; empreinte de structure inchangée si elle a été posée par l'extension
+    (`hl_signature`). Un graphe renommé, plus petit, avec des entrées propres ou édité depuis son chargement n'est PAS reconnu : il appartient à l'artiste (audit B01)."""
+    if group is None or group.library is not None or not (group.name == GROUP_NAME or group.name.startswith(GROUP_NAME + ".")):
+        return False
+    if len(group.nodes) < KNOWN_SOURCE_MIN_NODES:
+        return False
+    known = {values[0] for values in sockets().values()}
+    for item in group.interface.items_tree:
+        if item.item_type == "SOCKET" and item.in_out == "INPUT" and item.socket_type != "NodeSocketGeometry" and item.identifier not in known:
+            return False
+    stored = group.get("hl_signature")
+    if stored is not None and stored != _graph_signature(group):
+        return False
+    fingerprint = group.get("hl_fingerprint")
+    return fingerprint is None or fingerprint == _graph_fingerprint(group)
+
+
+def group_state(obj):
+    """État du groupe de nœuds : « ok » (pilotable, y compris modificateur renommé), « old » (version ancienne reconnue du groupe livré : mise à niveau sûre), « custom » (le modificateur « HL Human »
+    porte un graphe qui n'est pas une version reconnue : à ne JAMAIS remplacer sans le choix de l'artiste), ou l'état de `modifier_status` (« missing », « duplicate »)."""
+    state, _ = modifier_status(obj)
+    if state != "incompatible":
+        return "ok" if state == "renamed" else state
+    return "old" if is_known_source(obj.modifiers.get(MODIFIER_NAME).node_group) else "custom"
+
+
 def needs_group_upgrade(obj):
-    """Vrai pour un humain enregistré avec une version plus ancienne du groupe « HL Human » (il manque des entrées : commandes de visage ajoutées depuis)."""
-    return obj is not None and obj.type == "MESH" and modifier_status(obj)[0] == "incompatible"
+    """Vrai pour un humain dont le modificateur « HL Human » utilise un groupe sans toutes les entrées attendues : version ancienne du groupe livré (« old ») ou graphe de l'artiste (« custom », qui ne se
+    remplace qu'avec `confirm_custom=True`)."""
+    return obj is not None and obj.type == "MESH" and group_state(obj) in ("old", "custom")
 
 
-def upgrade_node_group(obj):
+def upgrade_node_group(obj, confirm_custom=False):
     """Met à jour le groupe « HL Human » d'un humain ancien : le nouveau groupe remplace l'ancien dans le modificateur, les valeurs des entrées existantes (mêmes identifiants) sont reportées, les
-    couches de visage manquantes (attributs `b_f*`, `b_u*`) sont copiées dans le maillage du corps ; la forme au neutre ne change pas. Retourne le nombre d'entrées ajoutées (0 si déjà à jour)."""
-    if not needs_group_upgrade(obj):
+    couches de visage manquantes (attributs `b_f*`, `b_u*`) sont copiées dans le maillage du corps ; la forme au neutre ne change pas. Retourne le nombre d'entrées ajoutées (0 si déjà à jour).
+
+    Un groupe NON reconnu (graphe de l'artiste) n'est remplacé qu'avec `confirm_custom=True` ; son graphe est alors conservé (renommé, utilisateur factice). TRANSACTIONNEL : sur la moindre erreur le
+    modificateur retrouve son groupe, son nom, ses valeurs, et aucun groupe, maillage ni attribut créé n'est laissé."""
+    state = group_state(obj) if obj is not None and obj.type == "MESH" else "missing"
+    if state not in ("old", "custom"):
         return 0
+    if state == "custom" and not confirm_custom:
+        raise HumanStateError(f"{obj.name} : le modificateur « {MODIFIER_NAME} » porte un graphe personnalisé ; la mise à niveau le conserverait mais doit être demandée explicitement.")
     modifier = obj.modifiers.get(MODIFIER_NAME)
     old = modifier.node_group
-    before = {item.identifier for item in old.interface.items_tree if item.item_type == "SOCKET" and item.in_out == "INPUT"}
+    old_name = old.name
+    before = _input_ids(old)
     values = {key: float(getattr(modifier.properties.inputs, key).value) for key in before & {v[0] for v in sockets().values()} if hasattr(modifier.properties.inputs, key)}
-    old.name = GROUP_NAME + " (ancien)"
-    new_group, new_mesh = load_nodes()
-    new_group.name = GROUP_NAME
     mesh = obj.data
-    if len(new_mesh.vertices) == len(mesh.vertices):
-        for attribute in new_mesh.attributes:
-            if re.fullmatch(r"b(_[uf])?\d+", attribute.name) and attribute.name not in mesh.attributes:
-                target = mesh.attributes.new(attribute.name, attribute.data_type, attribute.domain)
-                if attribute.data_type == "FLOAT_VECTOR":
-                    buffer = np.empty(len(mesh.vertices) * 3, np.float32)
-                    attribute.data.foreach_get("vector", buffer)
-                    target.data.foreach_set("vector", buffer)
-                elif attribute.data_type == "FLOAT":
-                    buffer = np.empty(len(mesh.vertices), np.float32)
-                    attribute.data.foreach_get("value", buffer)
-                    target.data.foreach_set("value", buffer)
-    modifier.node_group = new_group
-    for key, value in values.items():
-        if hasattr(modifier.properties.inputs, key):
-            getattr(modifier.properties.inputs, key).value = value
+    groups_before = {g.session_uid for g in bpy.data.node_groups}
+    attributes_before = {a.name for a in mesh.attributes}
+    new_group = new_mesh = None
+    try:
+        old.name = (GROUP_NAME + " (personnalisé)") if (state == "custom" and old_name == GROUP_NAME) else (GROUP_NAME + " (ancien)" if state == "old" else old_name)
+        new_group, new_mesh = load_nodes()
+        new_group.name = GROUP_NAME
+        if len(new_mesh.vertices) == len(mesh.vertices):
+            for attribute in new_mesh.attributes:
+                if re.fullmatch(r"b(_[uf])?\d+", attribute.name) and attribute.name not in mesh.attributes:
+                    target = mesh.attributes.new(attribute.name, attribute.data_type, attribute.domain)
+                    if attribute.data_type == "FLOAT_VECTOR":
+                        buffer = np.empty(len(mesh.vertices) * 3, np.float32)
+                        attribute.data.foreach_get("vector", buffer)
+                        target.data.foreach_set("vector", buffer)
+                    elif attribute.data_type == "FLOAT":
+                        buffer = np.empty(len(mesh.vertices), np.float32)
+                        attribute.data.foreach_get("value", buffer)
+                        target.data.foreach_set("value", buffer)
+        modifier.node_group = new_group
+        for key, value in values.items():
+            if hasattr(modifier.properties.inputs, key):
+                getattr(modifier.properties.inputs, key).value = value
+    except Exception:
+        modifier.node_group = old
+        old.name = old_name
+        for name in [a.name for a in mesh.attributes if a.name not in attributes_before]:
+            mesh.attributes.remove(mesh.attributes[name])
+        for key, value in values.items():
+            if hasattr(modifier.properties.inputs, key):
+                getattr(modifier.properties.inputs, key).value = value
+        if new_group is not None and new_group.session_uid not in groups_before and new_group.users == 0:
+            bpy.data.node_groups.remove(new_group)
+        if new_mesh is not None:
+            bpy.data.meshes.remove(new_mesh)
+        _COMPATIBLE.clear()
+        raise
     bpy.data.meshes.remove(new_mesh)
-    if old.users == 0:
+    if state == "custom":
+        old.use_fake_user = True  # le graphe de l'artiste reste dans le fichier, récupérable (Fichier > Nettoyer ne le retire pas)
+    elif old.users == 0:
         bpy.data.node_groups.remove(old)
     _COMPATIBLE.clear()
     obj.update_tag()
-    return len({item.identifier for item in new_group.interface.items_tree if item.item_type == "SOCKET" and item.in_out == "INPUT"} - before)
+    return len(_input_ids(new_group) - before)
+
+
+def shared_rig_owner(body):
+    """Humain à qui appartient le squelette qui déforme `body`, si ce n'est pas `body` lui-même (None sinon). Cas typique : copie Maj+D du corps SEUL ; Blender copie l'objet et son modificateur Armature,
+    mais pas le squelette, qui reste celui de l'original : poser l'un déforme l'autre (audit B07). « Dupliquer le personnage » copie le squelette."""
+    if body is None or body.type != "MESH":
+        return None
+    for modifier in body.modifiers:
+        if modifier.type != "ARMATURE" or modifier.object is None:
+            continue
+        owner = modifier.object.parent
+        if owner is not None and owner != body and is_native(owner):
+            return owner
+    return None
 
 
 def modifier_of(obj):
@@ -149,6 +235,8 @@ def require_modifier(obj):
     """Comme `modifier_of`, mais lève `HumanStateError` avec la cause : aucune commande ne doit échouer en silence."""
     state, modifier = modifier_status(obj)
     if modifier is None:
+        if state == "incompatible":
+            state = group_state(obj)
         raise HumanStateError(f"{getattr(obj, 'name', obj)} : {_STATE_MESSAGES.get(state, state)}.")
     return modifier
 
@@ -383,11 +471,57 @@ def _asset_stamp():
 
 
 def _graph_signature(group):
-    """Signature de la structure du graphe (noms, types, liens) : un groupe édité n'est plus partagé."""
+    """Signature de la STRUCTURE du graphe (noms, types, nombre de liens). Conservée telle quelle : les groupes enregistrés par les bêtas précédentes portent cette empreinte (`hl_signature`)."""
     digest = hashlib.sha1()
     for node in sorted(group.nodes, key=lambda n: n.name):
         digest.update(f"{node.name}|{node.bl_idname};".encode("utf-8"))
     digest.update(str(len(group.links)).encode("utf-8"))
+    return digest.hexdigest()
+
+
+_NODE_PROPERTIES = {}  # bl_idname -> noms des paramètres simples du nœud (booléen, entier, flottant, texte, énumération)
+_SKIPPED_PROPERTIES = {"rna_type", "name", "label", "location", "location_absolute", "width", "height", "dimensions", "select", "show_options", "show_preview", "show_texture", "hide", "mute", "color", "use_custom_color", "width_hidden"}
+
+
+def _node_properties(node):
+    names = _NODE_PROPERTIES.get(node.bl_idname)
+    if names is None:
+        names = _NODE_PROPERTIES[node.bl_idname] = tuple(prop.identifier for prop in node.bl_rna.properties
+                                                         if prop.identifier not in _SKIPPED_PROPERTIES and not prop.is_readonly and prop.type in {"BOOLEAN", "INT", "FLOAT", "STRING", "ENUM"})
+    return names
+
+
+def _round(value):
+    if isinstance(value, (str, bool, int)) or value is None:
+        return value
+    if isinstance(value, float):
+        return round(value, 7)
+    try:
+        return tuple(round(float(v), 7) if isinstance(v, float) else v for v in value)
+    except TypeError:  # valeur non itérable d'un type inattendu : sa représentation textuelle sert d'empreinte
+        return repr(value)
+
+
+def _graph_fingerprint(group):
+    """Empreinte COMPLÈTE du graphe : types, paramètres des nœuds, valeurs des entrées non reliées, courbes, liens (extrémités comprises) et entrées de l'interface. Une constante modifiée à topologie fixe
+    la change (audit B04), ce que la signature de structure ne voyait pas."""
+    digest = hashlib.sha1()
+    for node in sorted(group.nodes, key=lambda n: n.name):
+        digest.update(f"{node.name}|{node.bl_idname}|".encode("utf-8"))
+        for name in _node_properties(node):
+            digest.update(f"{name}={_round(getattr(node, name))};".encode("utf-8"))
+        for index, socket in enumerate(node.inputs):
+            if not socket.is_linked and hasattr(socket, "default_value"):
+                digest.update(f"i{index}={_round(socket.default_value)};".encode("utf-8"))
+        mapping = getattr(node, "mapping", None)
+        if mapping is not None and hasattr(mapping, "curves"):
+            for curve in mapping.curves:
+                digest.update(("c" + repr([(round(point.location[0], 7), round(point.location[1], 7), point.handle_type) for point in curve.points])).encode("utf-8"))
+    for link in sorted(group.links, key=lambda l: (l.from_node.name, l.from_socket.identifier, l.to_node.name, l.to_socket.identifier)):
+        digest.update(f"{link.from_node.name}.{link.from_socket.identifier}>{link.to_node.name}.{link.to_socket.identifier};".encode("utf-8"))
+    for item in group.interface.items_tree:
+        if item.item_type == "SOCKET":
+            digest.update(f"{item.in_out}|{item.identifier}|{item.name}|{_round(getattr(item, 'default_value', 0))};".encode("utf-8"))
     return digest.hexdigest()
 
 
@@ -396,7 +530,7 @@ def shared_group():
     stamp = _asset_stamp()
     for group in bpy.data.node_groups:
         if (group.library is None and group.get("hl_asset_stamp") == stamp and (group.name == GROUP_NAME or group.name.startswith(GROUP_NAME + "."))
-                and _compatible(group) and group.get("hl_signature") == _graph_signature(group)):
+                and _compatible(group) and group.get("hl_signature") == _graph_signature(group) and group.get("hl_fingerprint") == _graph_fingerprint(group)):
             return group
     return None
 
@@ -412,6 +546,7 @@ def load_nodes():
         group = target.node_groups[0]
         group["hl_asset_stamp"] = _asset_stamp()
         group["hl_signature"] = _graph_signature(group)
+        group["hl_fingerprint"] = _graph_fingerprint(group)
     return group, mesh
 
 
@@ -616,6 +751,32 @@ class HUMANLOOM_OT_repair_modifier(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class HUMANLOOM_OT_upgrade_group(bpy.types.Operator):
+    """Met à niveau le groupe de nœuds « HL Human » de l'humain actif (version ancienne ou graphe personnalisé). Un graphe personnalisé est CONSERVÉ dans le fichier (renommé, utilisateur factice) ; en cas
+    d'erreur rien n'est modifié."""
+    bl_idname = "humanloom.upgrade_group"
+    bl_label = "Mettre à niveau le groupe de nœuds"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return is_native(context.object) and needs_group_upgrade(context.object)
+
+    def invoke(self, context, event):
+        if group_state(context.object) == "custom":
+            return context.window_manager.invoke_confirm(self, event, message="Le graphe personnalisé du modificateur « HL Human » sera conservé dans le fichier et remplacé par le groupe livré. Continuer ?")
+        return self.execute(context)
+
+    def execute(self, context):
+        try:
+            added = upgrade_node_group(context.object, confirm_custom=True)
+        except Exception as error:  # noqa: BLE001 : la transaction a déjà tout restitué
+            self.report({"ERROR"}, f"Mise à niveau impossible, rien n'a été modifié : {error}")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"Groupe mis à niveau ({added} entrée(s) ajoutée(s)).")
+        return {"FINISHED"}
+
+
 class HUMANLOOM_OT_assign_uuid(bpy.types.Operator):
     """Donne un nouvel identifiant à un humain dupliqué (copie d'objet : l'UUID est copié, il doit être unique)."""
     bl_idname = "humanloom.renew_uuid"
@@ -709,7 +870,7 @@ class HUMANLOOM_OT_facade_animation_to_native(bpy.types.Operator):
         return {"FINISHED"}
 
 
-CLASSES = (HumanLoomProperties, HUMANLOOM_OT_create, HUMANLOOM_OT_repair_modifier, HUMANLOOM_OT_facade_animation_to_native, HUMANLOOM_OT_assign_uuid, HUMANLOOM_OT_duplicate)
+CLASSES = (HumanLoomProperties, HUMANLOOM_OT_create, HUMANLOOM_OT_repair_modifier, HUMANLOOM_OT_upgrade_group, HUMANLOOM_OT_facade_animation_to_native, HUMANLOOM_OT_assign_uuid, HUMANLOOM_OT_duplicate)
 
 
 def register():

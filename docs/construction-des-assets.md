@@ -20,3 +20,12 @@ Constat de l'audit : le groupe `human_nodes.blend` (maillage de base, 278 couche
 - Figer ou fournir les entrées externes (`realistic.blend` pour les yeux) ou déclarer qu'elles sont hors pipeline.
 - Conserver les goldens intermédiaires (ou leurs empreintes de contenu numérique) à chaque étape à partir de maintenant.
 Tant que cela n'est pas fait, la garantie offerte est limitée à : « les assets livrés sont ceux dont les empreintes sont enregistrées » (`--check`), pas « les assets sont reconstructibles ».
+
+## Manifeste complété et ordre décrit (audit B16)
+`tools/build_manifest.json` couvre maintenant TOUT ce que le paquet embarque sous `extension/data/human_*` : 8 empreintes (au lieu de 6), dont `human_rig_hinges.npz` (poids de charnières, produit par `build_hinge_correctives.py`) et `human_symmetry.json` (contrat de symétrie, ÉDITÉ À LA MAIN : déclaré comme tel, vérifié par `validate_human_nodes` et `validate_silhouettes`). `tools/validate_build_manifest.py` (dans le banc) échoue si un nouveau fichier `human_*` n'est ni produit par une étape ni déclaré édité à la main, si une étape n'a pas de rang, ou si une entrée n'a pas de producteur antérieur.
+
+Chaque étape porte un `rang` (ordre retenu) et `ordre_confirme` :
+- **Confirmé** (vrai) : la chaîne du lot T1, produite et vérifiée dans cette séquence sur des copies successives : `build_symmetrize_layers.py --thorax` (rang 11) → `build_abs_definition.py` (12) → `build_breast_controls.py` (13), chacune lisant la sortie de la précédente ; la table miroir et les poids du tronc viennent de `human_rig_weights.npz`.
+- **Non confirmé** (faux) : les étapes historiques (rangs 1 à 10 : `nodes`, `unfold`, `face_*`, `sockets`, `eyes`, `rig`, `jaw`, `hinges`), dont l'enchaînement exact n'est toujours pas consigné (voir plus haut). Les correctifs de charnière sont calculés pour le corps par défaut d'avant le lot T1 et n'ont pas été régénérés depuis.
+
+**Ce qui n'est PAS démontré** : une reconstruction complète depuis des entrées vierges, ni sur un poste indépendant. La garantie reste : « les assets livrés sont ceux dont les empreintes sont enregistrées, et l'ordre de la chaîne T1 est décrit et confirmé ».
