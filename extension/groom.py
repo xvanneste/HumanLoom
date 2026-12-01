@@ -34,7 +34,7 @@ STACK_ANIMATION=('HumanLoom · densité','HumanLoom · suivi 5.2','HumanLoom · 
 STACK_XPBD=('HumanLoom · suivi 5.2','HumanLoom · densité','HumanLoom · profil','HumanLoom · matériau')
 
 
-def local_tree(tree,memo=None):
+def local_tree(tree,memo=None,remember_link=None):
     """Embed native node dependencies; a saved character must be portable."""
     memo={} if memo is None else memo
     key=tree.as_pointer()
@@ -42,7 +42,14 @@ def local_tree(tree,memo=None):
     result=tree.copy() if tree.library else tree
     memo[key]=result
     for node in result.nodes:
-        if node.type=='GROUP' and node.node_tree:node.node_tree=local_tree(node.node_tree,memo)
+        if node.type != 'GROUP' or node.node_tree is None:
+            continue
+        previous = node.node_tree
+        localized = local_tree(previous, memo, remember_link)
+        if localized != previous:
+            if remember_link is not None and result == tree:
+                remember_link(node, previous)
+            node.node_tree = localized
     return result
 
 
@@ -404,6 +411,47 @@ def discard(hair):
         if mat and mat.get('hl_owned') and mat.users==0:bpy.data.materials.remove(mat)
 
 
+class _GroomBodyState:
+    """Mémorise les modifications que la création de guides peut faire au corps."""
+
+    def __init__(self, body):
+        self.body = body
+        self.groups = {group.name for group in body.vertex_groups}
+        self.active_group = body.vertex_groups.active_index
+        self.modifiers = {
+            modifier: modifier.node_group if modifier.type == 'NODES' else None
+            for modifier in body.modifiers
+        }
+        self.node_groups = set(bpy.data.node_groups)
+        self.node_links = []
+
+    def remember_link(self, node, tree):
+        if node.id_data in self.node_groups:
+            self.node_links.append((node, tree))
+
+    def restore(self):
+        for group in list(self.body.vertex_groups):
+            if group.name not in self.groups:
+                self.body.vertex_groups.remove(group)
+        if self.body.vertex_groups:
+            self.body.vertex_groups.active_index = self.active_group
+
+        for node, tree in reversed(self.node_links):
+            node.node_tree = tree
+        for modifier in list(self.body.modifiers):
+            if modifier not in self.modifiers:
+                self.body.modifiers.remove(modifier)
+            elif modifier.type == 'NODES' and modifier.node_group != self.modifiers[modifier]:
+                modifier.node_group = self.modifiers[modifier]
+
+        # Les groupes ajoutés peuvent dépendre les uns des autres.
+        new_groups = set(bpy.data.node_groups) - self.node_groups
+        while unused := {group for group in new_groups if group.users == int(group.use_fake_user)}:
+            new_groups.difference_update(unused)
+            for group in unused:
+                bpy.data.node_groups.remove(group)
+
+
 def build(body,region,cfg,stage=None):
     """Construit la zone. `stage` (liste) : la nouvelle zone est PRÉPARÉE sans retirer l'ancienne ; `commit_staged(stage)` fait ensuite le remplacement (audit B09 : lot de zones tout ou rien)."""
     validate(cfg)
@@ -417,6 +465,7 @@ def build(body,region,cfg,stage=None):
         raise ValueError('Cette combinaison dépasse le budget de mèches. Réduisez densité ou quantité en aperçu, puis reconstruisez.')
     positions=make_positions(body,root,normals,region,cfg)
     old=find(body,region);selected=list(bpy.context.selected_objects);active=bpy.context.view_layer.objects.active
+    previous_body = _GroomBodyState(body)
     hair=None
     try:
         for obj in selected:obj.select_set(False)
@@ -434,7 +483,7 @@ def build(body,region,cfg,stage=None):
             hair.modifiers[0].node_group=local_tree(hair.modifiers[0].node_group)
             for modifier in body.modifiers:
                 if modifier.type=='NODES' and modifier.node_group and modifier.node_group.name.startswith('Capture Rest Geometry'):
-                    modifier.node_group=local_tree(modifier.node_group)
+                    modifier.node_group=local_tree(modifier.node_group, remember_link=previous_body.remember_link)
         hair['hl_groom_region']=region;hair['hl_groom_schema']=SCHEMA;hair['hl_surface_vertices']=len(body.data.vertices)
         hair['hl_mask_area_m2']=area
         hair.parent=body;hair.matrix_parent_inverse=Matrix.Identity(4);hair.matrix_basis=Matrix.Identity(4)
@@ -464,7 +513,11 @@ def build(body,region,cfg,stage=None):
         hair['hl_built_settings']=json.dumps(cfg,sort_keys=True);hair['hl_guides_hash']=_guides_hash(hair)
         data.update_tag();hair.update_tag()
     except Exception:
-        if hair is not None:discard(hair)
+        try:
+            if hair is not None:
+                discard(hair)
+        finally:
+            previous_body.restore()
         raise
     finally:
         for obj in tuple(bpy.context.selected_objects):obj.select_set(False)
@@ -472,7 +525,9 @@ def build(body,region,cfg,stage=None):
             if obj.name in bpy.context.view_layer.objects:obj.select_set(True)
         if active and active.name in bpy.context.view_layer.objects:bpy.context.view_layer.objects.active=active
     if stage is not None:
-        hair['hl_staged']=True;stage.append((hair,old,bool(old) and active==old,bool(old) and old in selected));return hair
+        hair['hl_staged'] = True
+        stage.append((hair, old, active == old, old in selected, previous_body))
+        return hair
     if old:_replace(hair,old,active==old,old in selected)
     return hair
 
@@ -495,8 +550,19 @@ def _replace(hair,old,was_active,was_selected):
 
 def commit_staged(stage):
     """Valide un lot préparé par `build(..., stage=...)` : chaque nouvelle zone remplace l'ancienne."""
-    for hair,old,was_active,was_selected in stage:
-        _replace(hair,old,was_active,was_selected)
+    for hair, old, was_active, was_selected, _ in stage:
+        _replace(hair, old, was_active, was_selected)
+    stage.clear()
+
+
+def discard_staged(stage):
+    """Annule la préparation en remontant les modifications de chaque zone."""
+    for hair, _, _, _, previous_body in reversed(stage):
+        if hair.get('hl_staged'):
+            try:
+                discard(hair)
+            finally:
+                previous_body.restore()
     stage.clear()
 
 
@@ -709,10 +775,7 @@ class HL_OT_groom_preset(bpy.types.Operator):
             if self.preset in HEAD_PRESETS and not find(body,'BROWS'):created.append(build(body,'BROWS',defaults('BROWS'),stage=stage))  # les sourcils manquants accompagnent une coiffure (comme avant) ; des sourcils existants ne sont jamais touchés par une coiffure
             commit_staged(stage)  # TOUT OU RIEN (audit B09) : les anciennes zones ne sont remplacées qu'une fois TOUTES les nouvelles construites
         except Exception as error:  # noqa: BLE001 : la scène doit retrouver son état initial quelle que soit la panne
-            for hair in created:
-                if hair and hair.name in bpy.data.objects and hair.get('hl_staged'):  # seules les zones encore en attente sont retirées : les anciennes n'ont jamais été touchées
-                    try:discard(hair)
-                    except (ReferenceError,RuntimeError):pass
+            discard_staged(stage)
             self.report({'ERROR'},str(error));return {'CANCELLED'}
         if not created:self.report({'INFO'},'Aucune zone créée : toutes les zones de ce préréglage existent déjà (mode « Ajouter »). Passez en mode « Remplacer » pour les reconstruire.');return {'FINISHED'}
         self.report({'INFO'},f'{len(created)} zone(s) créée(s)'+(f' dont {replaced} remplacée(s)' if replaced else '')+' : '+', '.join(LABELS[h['hl_groom_region']] for h in created)+'.');return {'FINISHED'}
@@ -763,12 +826,14 @@ class HL_OT_groom_import(bpy.types.Operator,ImportHelper):
                 if region not in LABELS:raise ValueError('Zone de groom inconnue.')
                 validate(cfg)
                 if find(body,region):raise ValueError('Supprimez les zones correspondantes avant import ; les guides sculptés sont conservés.')
-            created=[]
+            stage = []
             try:
-                for region,cfg in payload['layers'].items():created.append(build(body,region,cfg))
+                for region, cfg in payload['layers'].items():
+                    build(body, region, cfg, stage=stage)
             except Exception:
-                for hair in created:discard(hair)
+                discard_staged(stage)
                 raise
+            commit_staged(stage)
         except (OSError,ValueError,RuntimeError,KeyError) as error:self.report({'ERROR'},str(error));return {'CANCELLED'}
         return {'FINISHED'}
 

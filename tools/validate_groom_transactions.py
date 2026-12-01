@@ -9,8 +9,11 @@ B10 (preuve `groom-sculpte.py`) : une zone d'une ancienne bêta (sans `hl_guides
 sans empreinte ou avec empreinte différente = jamais reconstruite automatiquement (même objet, sculpture intacte, `hl_needs_rebuild`) ; la reconstruction EXPLICITE garde une copie récupérable des guides
 (bloc de données de sauvegarde, utilisateur factice, avec la sculpture) ; une zone non sculptée n'en laisse pas.
 B11 : le rappel enregistré auprès du minuteur Blender retourne None (ou un nombre), jamais une liste."""
+import json
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import bpy
 
@@ -33,6 +36,34 @@ def inventory():
     return (sorted(o.name for o in bpy.data.objects), sorted(h.name for h in bpy.data.hair_curves), sorted(g.name for g in bpy.data.node_groups), sorted(m.name for m in bpy.data.materials))
 
 
+def body_state(body):
+    return (
+        tuple(group.name for group in body.vertex_groups),
+        body.vertex_groups.active_index,
+        tuple((modifier.name, modifier.node_group if modifier.type == "NODES" else None) for modifier in body.modifiers),
+    )
+
+
+def reject_at_interpolation(operator, rank=1, **kwargs):
+    original = groom.add_interpolation
+    calls = 0
+
+    def failing(hair, region):
+        nonlocal calls
+        calls += 1
+        if calls == rank:
+            raise ValueError(f"interpolation interrompue au rang {rank}")
+        return original(hair, region)
+
+    with patch.object(groom, "add_interpolation", side_effect=failing):
+        try:
+            result = operator(**kwargs)
+        except RuntimeError as error:
+            check(f"interpolation interrompue au rang {rank}" in str(error), "Erreur d'interpolation signalée")
+            result = {"CANCELLED"}
+    check(calls == rank and result == {"CANCELLED"}, f"Échec au rang {rank}, opération annulée")
+
+
 def first_point(hair):
     return tuple(round(c, 6) for c in hair.data.curves[0].points[-1].position)
 
@@ -44,12 +75,44 @@ def sculpt(hair, dx=0.031):
 
 bpy.ops.humanloom.create()
 body = bpy.context.object
+painted = body.vertex_groups.new(name="masque utilisateur")
+painted.add([0], 0.4, "REPLACE")
+body.vertex_groups.active_index = painted.index
+original_body, original_inventory = body_state(body), inventory()
+
+reject_at_interpolation(bpy.ops.humanloom.groom_build)
+check(body_state(body) == original_body and inventory() == original_inventory,
+      "Premier groom : le corps et les blocs de données retrouvent leur état initial")
+check(abs(painted.weight(0) - 0.4) < 1e-6, "Premier groom : le masque utilisateur est intact")
+
+reject_at_interpolation(bpy.ops.humanloom.groom_preset, rank=2, preset="SHORT")
+check(body_state(body) == original_body and inventory() == original_inventory,
+      "Préréglage multizone : le corps et les blocs de données retrouvent leur état initial")
+
+with TemporaryDirectory() as directory:
+    filepath = Path(directory) / "groom.json"
+    regions = {region: groom.defaults(region) for region in ("SCALP", "BROWS")}
+    filepath.write_text(json.dumps({"format": groom.FORMAT, "version": groom.SCHEMA, "layers": regions}), encoding="utf-8")
+    reject_at_interpolation(bpy.ops.humanloom.groom_import, rank=2, filepath=str(filepath))
+    check(body_state(body) == original_body and inventory() == original_inventory,
+          "Import multizone : le corps et les blocs de données retrouvent leur état initial")
+    check(bpy.ops.humanloom.groom_import(filepath=str(filepath)) == {"FINISHED"}
+          and all(groom.find(body, region) for region in regions), "Import multizone : la relance réussit")
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.humanloom.create()
+body = bpy.context.object
 config = groom.defaults("SCALP")
 config.update(guides=24, length=0.055)
 hair = groom.build(body, "SCALP", config)
 sculpt(hair)
 uid, tip, data_name = hair.session_uid, first_point(hair), hair.data.name
 before = inventory()
+before_body = body_state(body)
+
+reject_at_interpolation(bpy.ops.humanloom.groom_build)
+check(body_state(body) == before_body and inventory() == before and first_point(hair) == tip,
+      "Reconstruction : le corps et les guides sculptés sont intacts")
 
 # ---------------------------------------------------------------- B09
 original = groom.build
