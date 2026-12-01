@@ -1,0 +1,8 @@
+{
+  "required_documents": 14,
+  "findings": 68,
+  "register_rows": 68,
+  "coverage_rows": 3876,
+  "errors": [],
+  "master_bytes": 325339
+}

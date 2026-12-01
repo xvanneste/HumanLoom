@@ -1,0 +1,22 @@
+{
+  "constats": 68,
+  "severity": {
+    "P1": 24,
+    "P2": 39,
+    "P4": 5
+  },
+  "notes_weighted": 50.0,
+  "weight_verified": 86,
+  "tests_effective": {
+    "PASS_PROCESSUS": 67,
+    "IGNORE_INTERNE": 4,
+    "ECHEC_PROCESSUS": 1,
+    "EXCLU_HISTORIQUE": 3,
+    "TIMEOUT": 1,
+    "EXCLU_EXECUTION": 1
+  },
+  "report_files": 18,
+  "runtime_modules": 44,
+  "runtime_lines": 12411,
+  "master_bytes": 325339
+}
