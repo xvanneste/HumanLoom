@@ -235,6 +235,18 @@ try:
     check("N1_ajout_au_nla", len(rig_object.animation_data.nla_tracks) == 1 and strip.action == action and strip.name == action.name, [t.name for t in rig_object.animation_data.nla_tracks])
     retarget_bpy.replace_action(rig_object, action)
     check("N2_remplacement", rig_object.animation_data.action == action)
+    previous_slot = rig_object.animation_data.action_slot
+    before_actions = set(bpy.data.actions)
+    invalid = retarget.Result(result.quat.copy(), result.loc.copy(), result.report)
+    invalid.loc[-1, pelvis, 2] = np.nan
+    try:
+        retarget_bpy.write_action(rig_object, invalid, "Action invalide")
+    except ValueError:
+        rejected = True
+    else:
+        rejected = False
+    check("B07_action_invalide_aucun_residu", rejected and set(bpy.data.actions) == before_actions
+          and rig_object.animation_data.action == action and rig_object.animation_data.action_slot == previous_slot)
 finally:
     shutil.rmtree(work, ignore_errors=True)
 

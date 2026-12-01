@@ -148,13 +148,21 @@ class HUMANLOOM_OT_garment_remove(bpy.types.Operator):
     bl_label = "Retirer la pièce"
     bl_options = {"REGISTER", "UNDO"}
     piece: bpy.props.StringProperty()
+    imported_object: bpy.props.StringProperty(options={"HIDDEN"})
 
     @classmethod
     def poll(cls, context):
         return _object_mode(context) and _body(context) is not None
 
     def execute(self, context):
-        selected = [g for g in garments.garments_of(_body(context)) if g[garments.MARKER] == self.piece]
+        pieces = garments.garments_of(_body(context))
+        if self.imported_object:
+            selected = [g for g in pieces if g.get(garments.IMPORT_MARKER) and g.name == self.imported_object]
+        else:
+            selected = [g for g in pieces if g[garments.MARKER] == self.piece]
+            if len(selected) > 1 and any(g.get(garments.IMPORT_MARKER) for g in selected):
+                self.report({"ERROR"}, "Plusieurs pièces ont cet identifiant. Retirez la pièce depuis la liste des vêtements importés.")
+                return {"CANCELLED"}
         try:
             skin_mask.guard_garments(selected)
             for garment in selected:
@@ -168,7 +176,7 @@ class HUMANLOOM_OT_garment_remove(bpy.types.Operator):
 class HUMANLOOM_OT_garment_update(bpy.types.Operator):
     bl_idname = "humanloom.garment_update"
     bl_label = "Ajuster les pièces à la morphologie"
-    bl_description = "Recalcule les positions de toutes les pièces d'après la morphologie actuelle (topologie fixe)"
+    bl_description = "Recalcule les pièces procédurales d’après la morphologie actuelle"
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
@@ -177,7 +185,13 @@ class HUMANLOOM_OT_garment_update(bpy.types.Operator):
         return _object_mode(context) and body is not None and bool(garments.garments_of(body))
 
     def execute(self, context):
-        selected = garments.garments_of(_body(context))
+        pieces = garments.garments_of(_body(context))
+        imported = [g for g in pieces if g.get(garments.IMPORT_MARKER)]
+        selected = [g for g in pieces if not g.get(garments.IMPORT_MARKER)]
+        if imported:
+            self.report({"INFO"}, "Les pièces importées liées à la surface suivent déjà la morphologie. Réimportez les pièces ajustées à la pose pour les adapter.")
+        if not selected:
+            return {"CANCELLED"}
         try:
             skin_mask.guard_garments(selected)
             for garment in selected:
@@ -374,7 +388,7 @@ class HUMANLOOM_PT_garments(bpy.types.Panel):
             box = layout.box()
             box.label(text="Importés")
             for g in imported:
-                box.operator("humanloom.garment_remove", text=g.name, icon="X").piece = g[garments.MARKER]
+                box.operator("humanloom.garment_remove", text=g.name, icon="X").imported_object = g.name
         layout.operator("humanloom.garment_import", icon="IMPORT")
         layout.operator("humanloom.garment_update", icon="FILE_REFRESH")
         layout.operator("humanloom.garment_flex_clearance", text="Calculer le dégagement de flexion", icon="MOD_ARMATURE").action = "CALCULATE"

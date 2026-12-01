@@ -7,6 +7,7 @@ POIDS du corps (mêmes os) et un modificateur Armature sur le même squelette ; 
 Pièces amples (robe, manteau long) : non couvertes sans simulation de tissu (V4). Aucune coupe n'est un patron de couture : formes schématiques mais propres."""
 import json
 import math
+from uuid import uuid4
 
 import bmesh
 import bpy
@@ -617,7 +618,12 @@ def _remove_garment(obj):
 
 
 def update_garment(obj):
-    """Recalcule les positions de la pièce d'après la morphologie ACTUELLE (topologie fixe, sommets du corps mémorisés). Retourne le nombre de sommets."""
+    """Ajuste une pièce procédurale à la morphologie actuelle et retourne son nombre de sommets."""
+    if obj.get(IMPORT_MARKER):
+        mode = params_of(obj).get("mode")
+        if mode == "morphologie":
+            raise ValueError(f"« {obj.name} » suit déjà la morphologie par déformation de surface.")
+        raise ValueError(f"« {obj.name} » : réimportez la pièce pour l'ajuster à la nouvelle morphologie.")
     skin_mask.guard_garments([obj])
     body = obj.parent
     params = params_of(obj)
@@ -626,20 +632,20 @@ def update_garment(obj):
         old = garments_of(body)
         keep = [garment for garment in old if garment != obj]
         from . import garment_clearance
-        flex = garment_clearance.installed(obj)
-        rebuilt, = _replace_garments(body, [obj], [(key, color, offset)], keep)
-        if flex:
-            try:
+
+        def prepare(rebuilt):
+            if garment_clearance.installed(obj):
+                garment_clearance.set_enabled(rebuilt, garment_clearance.enabled(obj))
                 garment_clearance.build(rebuilt, body)
-            except (RuntimeError, KeyError, ValueError):
-                pass
+
+        rebuilt, = _replace_garments(body, [obj], [(key, color, offset)], keep, prepare=prepare)
         return len(rebuilt.data.vertices)
     from . import garment_clearance
-    flex = garment_clearance.installed(obj)  # les clés de dégagement de flexion (propres à la pièce) sont calculées pour la forme actuelle : à refaire après le déplacement des sommets
-    if flex:
-        garment_clearance.remove(obj)
-    used = np.array(params["sommets_du_corps"])
     points = skeleton.cage_points(body)
+    indices = params.get("sommets_du_corps")
+    if not indices or len(indices) != len(obj.data.vertices) or max(indices) >= len(points):
+        raise ValueError(f"« {obj.name} » : la correspondance avec les sommets du corps est invalide.")
+    used = np.asarray(indices, dtype=np.intp)
     mesh = body.data
     mesh.calc_loop_triangles()
     triangles = np.array([t.vertices[:] for t in mesh.loop_triangles])
@@ -651,17 +657,37 @@ def update_garment(obj):
     adjacency = {int(k): v for k, v in params.get("bord", {}).items()}
     if adjacency:
         coordinates = smooth_boundary(coordinates, adjacency)
-    from .animation import correctives  # les correctifs de flexion du corps suivent la pièce (clés de forme sur les mêmes sommets)
-    held = correctives.garment_deltas(obj)
-    obj.data.vertices.foreach_set("co", coordinates.astype(np.float32).ravel())
-    obj.data.update()
-    correctives.garment_restore(obj, held)
-    if flex:
+    _rebase_garment(obj.data, coordinates)
+    if garment_clearance.installed(obj):
         try:
             garment_clearance.build(obj, body)
         except (RuntimeError, KeyError, ValueError):
-            pass  # la pièce reste valide, sans dégagement de flexion (à recalculer par le bouton du panneau)
+            pass  # les anciennes clés, réajustées avec la pièce, restent utilisables
     return len(used)
+
+
+def _rebase_garment(mesh, coordinates):
+    """Déplace chaque clé avec les sommets, en préservant ses deltas et ses pilotes."""
+    coordinates = coordinates.astype(np.float32).ravel()
+    arrays = [mesh.vertices]
+    if mesh.shape_keys is not None:
+        arrays.extend(key.data for key in mesh.shape_keys.key_blocks)
+    previous = []
+    for vertices in arrays:
+        values = np.empty_like(coordinates)
+        vertices.foreach_get("co", values)
+        previous.append(values)
+    delta = coordinates - previous[0]
+    try:
+        mesh.vertices.foreach_set("co", coordinates)
+        for vertices, values in zip(arrays[1:], previous[1:]):
+            vertices.foreach_set("co", values + delta)
+        mesh.update()
+    except Exception:
+        for vertices, values in zip(arrays, previous):
+            vertices.foreach_set("co", values)
+        mesh.update()
+        raise
 
 
 def set_clearance(obj, enabled=True):
@@ -704,7 +730,7 @@ def set_color(obj, color):
 def outfit_of(body):
     """Tenue actuelle : liste ordonnée par couche de {pièce, couleur, décalage} (rechargeable à l'identique)."""
     pieces = []
-    # GRM-001 : une pièce IMPORTÉE (marqueur `import_<nom>`, absente du registre procédural) n'est pas recréable depuis son nom : elle n'entre pas dans la tenue enregistrée (et n'est pas touchée par son chargement).
+    # GRM-001 : une pièce IMPORTÉE (absente du registre procédural) n'est pas recréable depuis son nom : elle n'entre pas dans la tenue enregistrée (et n'est pas touchée par son chargement).
     for g in sorted((g for g in garments_of(body) if not g.get(IMPORT_MARKER)), key=lambda o: LAYERS[GARMENTS[o[MARKER]]["couche"]]):
         params = params_of(g)
         pieces.append({"piece": g[MARKER], "couleur": list(color_of(g)), "decalage_mm": params["decalage_mm"]})
@@ -733,7 +759,7 @@ def apply_outfit(body, pieces):
     return _replace_garments(body, [g for g in garments_of(body) if not g.get(IMPORT_MARKER)], specs, imported)
 
 
-def _replace_garments(body, previous, specs, keep):
+def _replace_garments(body, previous, specs, keep, *, prepare=None):
     _guard_skin_change(body)
     skin_mask.guard_garments(previous)
     original = set(garments_of(body))
@@ -741,6 +767,8 @@ def _replace_garments(body, previous, specs, keep):
     try:
         for key, color, offset in specs:
             staged.append(_add_garment(body, key, color, offset, replacing=True))
+            if prepare is not None:
+                prepare(staged[-1])
         mode = skin_mask.mode_of(body)
         if _should_refresh_skin(body, mode):
             skin_mask.set_mode(body, mode, [*keep, *staged])
@@ -923,10 +951,10 @@ def import_garment(body, filepath, mode="pose", push_out_mm=2.0):
         for obj in objects:
             report = fit_report(body, obj, push_out_mm)
             if report["statut"] != "ok":
-                raise ValueError(report["statut"] + " — " + json.dumps(report, ensure_ascii=False))
+                raise ValueError(f"{report['statut']} (« {obj.name} »). Vérifiez la taille et la position de la pièce avant de la réimporter.")
             obj.parent = body
             obj.matrix_parent_inverse = body.matrix_world.inverted()
-            key = "import_" + obj.name.split(".")[0]
+            key = "import_" + uuid4().hex
             obj[MARKER] = key
             obj[IMPORT_MARKER] = True
             obj[PARAMS] = json.dumps({"couleur": [0.6, 0.6, 0.6], "decalage_mm": push_out_mm, "sommets_du_corps": [], "mode": mode, "rapport_ajustement": report}, ensure_ascii=False)

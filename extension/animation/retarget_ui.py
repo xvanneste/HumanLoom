@@ -95,6 +95,9 @@ def convert(context, entry, action_name):
     return converted, result, time.perf_counter() - started
 
 
+_CONVERSION_ERRORS = (ValueError, RuntimeError, OSError, KeyError, IndexError)
+
+
 class HUMANLOOM_OT_animation_apply(bpy.types.Operator):
     bl_idname = "humanloom.animation_apply"
     bl_label = "Appliquer l'animation"
@@ -120,15 +123,15 @@ class HUMANLOOM_OT_animation_apply(bpy.types.Operator):
             return {"CANCELLED"}
         try:
             converted, result, seconds = convert(context, entry, action_name)
-        except ValueError as error:
-            self.report({"ERROR"}, str(error))
+            if self.action == "PREVIEW":
+                _preview.start(rig_object, converted)
+            elif self.action == "NLA":
+                retarget_bpy.add_to_nla(rig_object, converted)
+            else:
+                retarget_bpy.replace_action(rig_object, converted)
+        except _CONVERSION_ERRORS as error:
+            self.report({"ERROR"}, f"Application de l'animation impossible : {error}")
             return {"CANCELLED"}
-        if self.action == "PREVIEW":
-            _preview.start(rig_object, converted)
-        elif self.action == "NLA":
-            retarget_bpy.add_to_nla(rig_object, converted)
-        else:
-            retarget_bpy.replace_action(rig_object, converted)
         _state["message"] = f"{converted.name} : {result.quat.shape[0]} images en {seconds:.2f} s ({'cache' if result.report.get('cache') else 'calcul'})."
         _state["report"] = result.report
         self.report({"INFO"}, _state["message"])
@@ -167,7 +170,7 @@ class HUMANLOOM_OT_animation_publish_favorites(bpy.types.Operator):
                 continue
             try:
                 converted, _result, _seconds = convert(context, entry, action_name)
-            except ValueError as error:
+            except _CONVERSION_ERRORS as error:
                 failed.append(f"{entry['name']} : {error}")
                 continue
             converted.asset_mark()

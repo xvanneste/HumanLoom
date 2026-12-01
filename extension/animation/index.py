@@ -68,10 +68,20 @@ def skeleton_label(skeleton):
 
 
 def default_cache_dir():
-    """Dossier utilisateur de l'extension (`bpy.utils.extension_path_user`), créé au besoin ; lève si hors extension (tests : passer `directory`)."""
+    """Dossier utilisateur du cache, dans l'extension installée ou dans les données Blender."""
     import bpy
-    package = (__package__ or "").split(".")[0]
-    return Path(bpy.utils.extension_path_user(package, path="animation", create=True))
+    package = (__package__ or "").split(".")
+    directory = ""
+    if len(package) >= 3 and package[0] == "bl_ext":
+        try:
+            directory = bpy.utils.extension_path_user(".".join(package[:3]), path="animation", create=True)
+        except ValueError:
+            pass
+    if not directory:
+        directory = bpy.utils.user_resource("DATAFILES", path="HumanLoom/Animations/.cache", create=True)
+    if not directory:
+        raise OSError("Impossible de trouver le dossier utilisateur du cache d'animations.")
+    return Path(directory)
 
 
 def find_source(path):

@@ -117,8 +117,9 @@ def _body_skin_only(body):
     from . import human
     from .animation import skeleton
     saved = [(m, m.show_viewport) for m in body.modifiers]
+    human_modifier = human.require_modifier(body)
     for m in body.modifiers:
-        m.show_viewport = m.name in (human.MODIFIER_NAME, skeleton.MODIFIER_NAME, skeleton.DQS_MODIFIER)
+        m.show_viewport = m == human_modifier or m.name in (skeleton.MODIFIER_NAME, skeleton.DQS_MODIFIER)
     return saved
 
 
@@ -296,15 +297,15 @@ def generate(obj, body, armature, joints=None, report=None):
     animation = armature.animation_data
     saved_animation = None
     saved_all, saved_mods, saved_body, temp, was_basis, succeeded = {}, [], [], None, False, False
-    old_keys = [(k, k.mute) for k in keys_of(mesh)]
-    for k, _state in old_keys:  # les anciennes clés sont seulement COUPÉES pendant le calcul : retirées au succès (annulation ou erreur : retour à l'état d'avant)
-        k.mute = True
+    old_keys = {key.name: key.mute for key in keys_of(mesh)}
+    for name in old_keys:  # les anciennes clés sont seulement coupées pendant le calcul
+        mesh.shape_keys.key_blocks[name].mute = True
     payload = {}
     pending = [(joint, side) for joint in wanted for side in ("L", "R") if f"{JOINTS[joint]['bone']}.{side}" in armature.pose.bones]
     total = sum(len(JOINTS[j]['angles']) for j, _ in pending)
     done = 0
     try:
-        saved_animation = (animation.action, animation.use_nla) if animation is not None else None
+        saved_animation = (animation.action, animation.action_slot, animation.use_nla) if animation is not None else None
         if animation is not None:  # une animation (foule : bandes NLA) réécrirait la pose à chaque mise à jour du graphe
             animation.action = None
             animation.use_nla = False
@@ -402,37 +403,69 @@ def generate(obj, body, armature, joints=None, report=None):
             b.rotation_mode = mode
             b.location, b.rotation_quaternion, b.rotation_euler, b.rotation_axis_angle, b.scale = location, quaternion, euler, axis_angle, scale
         if animation is not None and saved_animation is not None:
-            animation.action, animation.use_nla = saved_animation
+            action, slot, use_nla = saved_animation
+            animation.action = action
+            if slot is not None:
+                animation.action_slot = slot
+            animation.use_nla = use_nla
         for m, state in saved_mods + saved_body:
             m.show_viewport = state
         bpy.context.view_layer.update()
         if not succeeded:
-            for k, state in old_keys:
-                k.mute = state
+            for name, state in old_keys.items():
+                mesh.shape_keys.key_blocks[name].mute = state
             if was_basis and mesh.shape_keys is not None and len(mesh.shape_keys.key_blocks) == 1:
                 obj.shape_key_remove(mesh.shape_keys.key_blocks[0])
-    remove(obj)  # calcul abouti : les anciennes clés laissent la place aux nouvelles
+    # Blender peut retirer la base en même temps que la dernière clé temporaire.
+    # Reprend une clé du bloc courant avant de la donner comme origine aux nouvelles clés.
     if mesh.shape_keys is None:
         obj.shape_key_add(name=BASIS, from_mix=False)
         was_basis = True
     basis_block = mesh.shape_keys.key_blocks[0]
-    succeeded = True
     created = {}
-    for label, data in payload.items():
-        prop = _ensure_angle_prop(armature, label, data["sign"])
-        angles = data["angles"]
-        for index, angle in enumerate(angles):
-            key = obj.shape_key_add(name=f"{KEY_PREFIX}{label} {angle:g}", from_mix=False)
-            coords = basis.copy()
-            coords[data["vertices"]] += data["delta"][index]
-            key.data.foreach_set("co", coords.ravel())
-            key.value = 0.0
-            key.relative_key = basis_block
-            key.mute = not enabled(obj)
-            _add_driver(mesh.shape_keys, f'key_blocks["{key.name}"].value', _weight_expression(angles, index), [("x", "SINGLE_PROP", (armature, prop))])
-        created[label] = int(len(data["vertices"]))
-    if not created and was_basis and mesh.shape_keys is not None and len(mesh.shape_keys.key_blocks) == 1:
-        obj.shape_key_remove(mesh.shape_keys.key_blocks[0])
+    new_keys = []
+    added_props = []
+    try:
+        for label, data in payload.items():
+            prop = PROP_PREFIX + label
+            if prop not in armature:
+                added_props.append(prop)
+            _ensure_angle_prop(armature, label, data["sign"])
+            angles = data["angles"]
+            for index, angle in enumerate(angles):
+                name = f"{KEY_PREFIX}{label} {angle:g}"
+                key = obj.shape_key_add(name=name, from_mix=False)
+                new_keys.append((key, name))
+                coords = basis.copy()
+                coords[data["vertices"]] += data["delta"][index]
+                key.data.foreach_set("co", coords.ravel())
+                key.value = 0.0
+                key.relative_key = basis_block
+                key.mute = not enabled(obj)
+                _add_driver(mesh.shape_keys, key.path_from_id("value"), _weight_expression(angles, index), [("x", "SINGLE_PROP", (armature, prop))])
+            created[label] = int(len(data["vertices"]))
+    except Exception:
+        for key, _name in new_keys:
+            mesh.shape_keys.driver_remove(key.path_from_id("value"))
+            obj.shape_key_remove(key)
+        for prop in added_props:
+            if prop in armature:
+                armature.driver_remove(f'["{prop}"]')
+                del armature[prop]
+        for name, mute in old_keys.items():
+            mesh.shape_keys.key_blocks[name].mute = mute
+        if was_basis:
+            obj.shape_key_remove(basis_block)
+        raise
+    for name in old_keys:
+        key = mesh.shape_keys.key_blocks[name]
+        mesh.shape_keys.driver_remove(key.path_from_id("value"))
+        obj.shape_key_remove(key)
+    for key, name in new_keys:
+        if key.name != name:
+            key.name = name
+    if not created and (was_basis or old_keys) and len(mesh.shape_keys.key_blocks) == 1 and basis_block.name == BASIS:
+        obj.shape_key_remove(basis_block)
     from . import crowd
     if mesh.shape_keys is not None and mesh.get(crowd.OWNED_KEY):  # pièce d'un personnage de foule : le bloc de clés créé ici appartient à la foule (effacement / régénération)
         mesh.shape_keys[crowd.OWNED_KEY] = True

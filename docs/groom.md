@@ -1,4 +1,4 @@
-# HumanLoom 0.15 - Cheveux et pilosité
+# HumanLoom 1.0.0-rc.1 · Cheveux et pilosité
 
 Le groom est intégré à l'extension, exclusivement dans Blender 5.2. Le code de production est dans `extension/groom.py` et `extension/groom_fibers.py`. Il ne dépend pas des scripts de prototype ni des fichiers de validation.
 

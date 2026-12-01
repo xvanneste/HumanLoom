@@ -358,7 +358,10 @@ FACE_TRACK = "Visage"
 
 
 def _command_paths(body):
-    return {n: f'modifiers["{human.MODIFIER_NAME}"].properties.inputs.{human.sockets()[n][0]}.value' for n in PILOTS if human.has_control(body, n)}
+    modifier = human.require_modifier(body)
+    paths = {name: human.native_path(modifier, name) for name in PILOTS if human.has_control(body, name)}
+    human.validate_native_paths(body, paths.values())
+    return paths
 
 
 def _push_strip(owner_id, name, start):

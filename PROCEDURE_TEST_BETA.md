@@ -1,6 +1,6 @@
-# HumanLoom 1.0.0-beta.2 — procédure de test (de l'installation aux vérifications visuelles)
+# HumanLoom 1.0.0-rc.1 — procédure de test (de l'installation aux vérifications visuelles)
 
-Version à TESTER, pas une version finale. Blender 5.2 uniquement. Durée : 2 à 3 h pour tout, 30 min pour le parcours minimal (phases 0 à 4).
+Version candidate à tester. Blender 5.2 uniquement. Durée : 2 à 3 h pour tout, 30 min pour le parcours minimal (phases 0 à 4).
 Chaque test a un **résultat attendu** et une case à cocher. Notez tout écart dans la fiche de la phase 12.
 
 ## Phase 0 — Préparation (5 min)
@@ -13,7 +13,7 @@ $env:BLENDER_USER_RESOURCES = "G:\hl_test_blender"; & 'C:/Program Files/Blender 
 ```
 
 Tout ce que Blender installe ou configure va dans `G:\hl_test_blender`. Pour repartir de zéro : fermez Blender et supprimez ce dossier.
-3. Fichier à installer : le zip `human_modeling-1.0.0-beta.2.zip` **publié avec son fichier `human_modeling-1.0.0-beta.2.zip.sha256`** (même dossier, livrés ensemble ; le numéro de version change à CHAQUE nouveau candidat : un zip du même nom ne peut donc pas être un autre contenu). **Avant d'installer, vérifiez l'empreinte** : `Get-FileHash .\human_modeling-1.0.0-beta.2.zip -Algorithm SHA256` doit afficher exactement la valeur du fichier `.sha256` ; sinon, ne l'installez pas. Pour le reconstruire vous-même : dossier `extension/`, commande `blender --command extension build`, puis `python tools/publish_build.py <zip> <dossier_de_publication>`.
+3. Fichier à installer : le zip `human_modeling-1.0.0-rc.1.zip` **publié avec son fichier `human_modeling-1.0.0-rc.1.zip.sha256`** (même dossier, livrés ensemble ; le numéro de version change à CHAQUE nouveau candidat : un zip du même nom ne peut donc pas être un autre contenu). **Avant d'installer, vérifiez l'empreinte** : `Get-FileHash .\human_modeling-1.0.0-rc.1.zip -Algorithm SHA256` doit afficher exactement la valeur du fichier `.sha256` ; sinon, ne l'installez pas. Pour le reconstruire vous-même : dossier `extension/`, commande `blender --command extension build`, puis `python tools/publish_build.py <zip> <dossier_de_publication>`.
 4. Gardez sous la main le dossier de votre **bibliothèque d'animations** (celui qui contient `inventory.json`).
 
 - [ ] Blender 5.2 démarre dans l'environnement isolé, sans extension HumanLoom (Préférences ▸ Extensions ▸ Installées).
@@ -24,9 +24,9 @@ Tout ce que Blender installe ou configure va dans `G:\hl_test_blender`. Pour rep
 2. Activer **HumanLoom** si ce n'est pas automatique.
 3. Dans les préférences de l'extension : **Dossier de bibliothèque** = votre dossier d'animations ; **Dossier de cache** : laisser vide.
 
-**Attendu** : aucune erreur dans la console système (Fenêtre ▸ Basculer la console système) ; l'extension s'affiche en version **1.0.0-beta.2** ; un onglet **Humain** apparaît dans la barre latérale de la vue 3D (touche N).
+**Attendu** : aucune erreur dans la console système (Fenêtre ▸ Basculer la console système) ; l'extension s'affiche en version **1.0.0-rc.1** ; un onglet **Humain** apparaît dans la barre latérale de la vue 3D (touche N).
 
-- [ ] Version affichée 1.0.0-beta.2
+- [ ] Version affichée 1.0.0-rc.1
 - [ ] Onglet Humain présent
 - [ ] Aucune erreur dans la console
 
@@ -178,7 +178,7 @@ Rendu Cycles/EEVEE d'un humain + vêtement + cheveux ; export FBX ou glTF si vou
 À remplir et à me renvoyer (copier-coller ici) :
 
 ```
-Version : 1.0.0-beta.2 (SHA-256 du zip : ........)          Date :            Machine / GPU / RAM :
+Version : 1.0.0-rc.1 (SHA-256 du zip : ........)          Date :            Machine / GPU / RAM :
 Phases réussies :
 Phases avec problème : (phase, étape, ce que vous avez vu, capture d'écran si possible)
 Annuler/Rétablir : tout OK / cas qui posent problème :
@@ -200,7 +200,7 @@ Erreurs dans la console système :
 - **Tissu et cheveux XPBD** : solveurs expérimentaux de Blender 5.2.
 - **Morphologie** : commandes artistiques, pas de calibration clinique (`docs/statut-scientifique-morphologie.md`).
 - **Reconstruction automatique des assets** : non disponible ; seules les empreintes des assets livrés sont vérifiées.
-- Liste complète : `NOTES_DE_VERSION_1.0.0-beta.md` et `AUDIT_PREPARATION.md`.
+- Voir les notes de la version candidate dans `NOTES_DE_VERSION_1.0.0-rc.1.md` et les limites dans `AUDIT_PREPARATION.md`.
 
 ## Vérifications automatiques (optionnel, pour un développeur)
 

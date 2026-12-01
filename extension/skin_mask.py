@@ -390,7 +390,7 @@ def _publish(body, mode, old, sources, groups, masked, legacy):
             name = "HL Couverture de peau" if kind == RENDER_KIND else "HL Masque de peau"
             modifier = body.modifiers.new(name, "NODES")
             if kind == GEOMETRY_KIND:
-                human_modifier = body.modifiers.get(human.MODIFIER_NAME)
+                human_modifier = human.modifier_of(body)
                 if human_modifier:
                     after_human = list(body.modifiers).index(human_modifier) + 1
                     body.modifiers.move(len(body.modifiers) - 1, after_human)

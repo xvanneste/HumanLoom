@@ -234,29 +234,30 @@ def read_action(action, rig, fps=None, *, source_object=None, slot=None, euler_o
 
 def write_action(rig_object, result, name, first_frame=1):
     """Crée l'action des os de `rig_object` (rotation sur tous les os, translation sur pelvis et root), une clé par image, interpolation linéaire. Ne l'assigne pas."""
-    action = bpy.data.actions.new(name)
-    action.use_fake_user = True
-    previous = rig_object.animation_data.action if rig_object.animation_data else None
-    previous_slot = rig_object.animation_data.action_slot if rig_object.animation_data and previous else None
-    if rig_object.animation_data is None:
-        rig_object.animation_data_create()
-    rig_object.animation_data.action = action  # assigne l'emplacement nécessaire à la création des courbes
     frames = np.arange(first_frame, first_frame + result.quat.shape[0], dtype=float)
-    names = [b.name for b in rig_object.data.bones]
+    names = [bone.name for bone in rig_object.data.bones]
     moving = {"pelvis", "root"}
-    order = {n: i for i, n in enumerate(result_names(result, names))}
-    for bone in names:
-        if bone not in order:
-            continue
-        i = order[bone]
-        for axis in range(4):
-            _fill(action, rig_object, f'pose.bones["{bone}"].rotation_quaternion', axis, frames, result.quat[:, i, axis])
-        if bone in moving:
-            for axis in range(3):
-                _fill(action, rig_object, f'pose.bones["{bone}"].location', axis, frames, result.loc[:, i, axis])
-    rig_object.animation_data.action = previous
-    if previous is not None and previous_slot is not None:
-        rig_object.animation_data.action_slot = previous_slot
+    order = {name: index for index, name in enumerate(result_names(result, names))}
+    action = bpy.data.actions.new(name)
+    try:
+        # Crée l'emplacement et ses courbes sans changer l'action active du rig.
+        slot = action.slots.new(id_type="OBJECT", name=rig_object.name)
+        strip = action.layers.new("Animation").strips.new(type="KEYFRAME")
+        bag = strip.channelbag(slot, ensure=True)
+        for bone in names:
+            if bone not in order:
+                continue
+            index = order[bone]
+            path = rig_object.pose.bones[bone].path_from_id()
+            for axis in range(4):
+                _fill(bag, f"{path}.rotation_quaternion", axis, frames, result.quat[:, index, axis])
+            if bone in moving:
+                for axis in range(3):
+                    _fill(bag, f"{path}.location", axis, frames, result.loc[:, index, axis])
+        action.use_fake_user = True
+    except Exception:
+        bpy.data.actions.remove(action)
+        raise
     return action
 
 
@@ -264,8 +265,10 @@ def result_names(result, default):
     return result.report.get("noms_cibles") or default
 
 
-def _fill(action, rig_object, path, index, frames, values):
-    curve = action.fcurve_ensure_for_datablock(rig_object, path, index=index)
+def _fill(bag, path, index, frames, values):
+    if not np.isfinite(values).all():
+        raise ValueError(f"L'animation contient des valeurs non finies ({path}).")
+    curve = bag.fcurves.new(path, index=index)
     curve.keyframe_points.add(len(frames))
     co = np.empty(len(frames) * 2)
     co[0::2], co[1::2] = frames, values

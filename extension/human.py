@@ -296,16 +296,25 @@ def has_control(obj, name):
     return _legacy_name(name) in keys
 
 
-def get_value(obj, name, default=0.0):
+_NO_DEFAULT = object()
+
+
+def get_value(obj, name, default=_NO_DEFAULT):
+    """Lit le réglage. Un réglage inconnu utilise seulement un défaut explicite."""
     if is_native(obj):
-        if name not in sockets():
-            return default
-        require_modifier(obj)
-        return float(getattr(obj.humanloom, name))
-    keys = obj.data.shape_keys
-    if name == "sex":
-        return float(keys.key_blocks["Morphologie"].value)
-    return float(keys.get(_legacy_name(name), default))
+        if name in sockets():
+            modifier = require_modifier(obj)
+            return _native_value(obj, modifier, name)
+    else:
+        keys = obj.data.shape_keys
+        if keys is not None:
+            if name == "sex" and "Morphologie" in keys.key_blocks:
+                return float(keys.key_blocks["Morphologie"].value)
+            if name != "sex" and _legacy_name(name) in keys:
+                return float(keys[_legacy_name(name)])
+    if default is not _NO_DEFAULT:
+        return default
+    raise HumanStateError(f"« {obj.name} » : réglage « {name} » absent.")
 
 
 def set_value(obj, name, value):
@@ -323,27 +332,36 @@ def set_value(obj, name, value):
 
 def fingerprint_values(obj):
     """Valeurs des réglages morphologiques (pour détecter un changement de morphologie sans mesurer la géométrie)."""
-    if not is_native(obj) or modifier_status(obj)[0] != "ok":
+    if not is_native(obj) or modifier_of(obj) is None:
         return []
     return [round(float(getattr(obj.humanloom, name)), 5) for name in sorted(sockets())]
 
 
-def native_path(name):
-    """Chemin de données natif d'une commande : l'entrée du modificateur (existe SANS l'extension, contrairement au chemin de la façade `humanloom.<nom>`)."""
-    return f'modifiers["{MODIFIER_NAME}"].properties.inputs.{sockets()[name][0]}.value'
+def native_path(modifier, name):
+    """Chemin RNA de l'entrée réelle, utilisable même sans l'extension."""
+    return f"{modifier.path_from_id()}.properties.inputs.{sockets()[name][0]}.value"
 
 
-def _facade_actions(obj):
-    """(action, fente) de l'action active et des bandes NLA de l'objet."""
+def validate_native_paths(obj, paths):
+    """Vérifie les chemins avant de modifier des courbes ou des pilotes."""
+    for path in paths:
+        try:
+            obj.path_resolve(path, False)
+        except (ValueError, AttributeError) as error:
+            raise HumanStateError(f"{obj.name} : entrée d'animation introuvable ({path}).") from error
+
+
+def _facade_action_holders(obj):
+    """Supports de l'action active et des bandes NLA de l'objet."""
     animation = obj.animation_data
     if animation is None:
         return
     if animation.action is not None:
-        yield animation.action, animation.action_slot
+        yield animation
     for track in animation.nla_tracks:
         for strip in track.strips:
             if strip.action is not None:
-                yield strip.action, strip.action_slot
+                yield strip
 
 
 def bake_facade_animation(obj):
@@ -354,15 +372,43 @@ def bake_facade_animation(obj):
     if not is_native(obj):
         return report
     prefix = "humanloom."
-    mapping = {prefix + name: native_path(name) for name in sockets()}
-    seen = set()
-    for action, slot in _facade_actions(obj):
-        if (action.as_pointer(), slot.handle if slot is not None else None) in seen:
-            continue
-        seen.add((action.as_pointer(), slot.handle if slot is not None else None))
-        bag = action_get_channelbag_for_slot(action, slot)
-        if bag is None:
-            continue
+    modifier = require_modifier(obj)
+    mapping = {prefix + name: native_path(modifier, name) for name in sockets()}
+    validate_native_paths(obj, mapping.values())
+    uses = {}
+    for holder in _facade_action_holders(obj):
+        uses.setdefault(holder.action, []).append(holder)
+    bags = []
+    for action, holders in uses.items():
+        slots = {holder.action_slot for holder in holders if holder.action_slot is not None}
+        affected = []
+        for slot in slots:
+            bag = action_get_channelbag_for_slot(action, slot)
+            if bag is not None and any(curve.data_path in mapping for curve in bag.fcurves):
+                affected.append((slot, bag))
+        shared = any(
+            user != obj and getattr(modifier_of(user), "name", None) != modifier.name
+            for slot, _bag in affected for user in slot.users()
+        )
+        if shared or (affected and not action.is_editable):
+            copied = action.copy()
+            copied_slots = {slot.handle: slot for slot in copied.slots}
+            bindings = [(holder, holder.action_slot) for holder in holders]
+            try:
+                for holder, slot in bindings:
+                    holder.action = copied
+                    holder.action_slot = copied_slots[slot.handle] if slot is not None else None
+            except (TypeError, ValueError, RuntimeError) as error:
+                for holder, slot in bindings:
+                    if holder.action == copied:
+                        holder.action = action
+                        holder.action_slot = slot
+                bpy.data.actions.remove(copied)
+                raise HumanStateError(f"Impossible d'isoler l'action « {action.name} » : {error}") from error
+            bags.extend(action_get_channelbag_for_slot(copied, copied_slots[slot.handle]) for slot, _bag in affected)
+        else:
+            bags.extend(bag for _slot, bag in affected)
+    for bag in bags:
         existing = {(c.data_path, c.array_index) for c in bag.fcurves}
         for curve in list(bag.fcurves):
             target = mapping.get(curve.data_path)
@@ -422,13 +468,17 @@ def base_coordinates(obj):
     return values.reshape((-1, 3))
 
 
+def _native_value(obj, modifier, name):
+    try:
+        return float(getattr(modifier.properties.inputs, sockets()[name][0]).value)
+    except AttributeError as error:
+        raise HumanStateError(f"« {obj.name} » : entrée « {name} » absente du modificateur.") from error
+
+
 def _getter(name):
     def get(self):
         obj = self.id_data
-        modifier = modifier_of(obj)
-        if modifier is None:
-            return 0.0
-        return float(getattr(modifier.properties.inputs, sockets()[name][0]).value)
+        return _native_value(obj, require_modifier(obj), name)
     return get
 
 
@@ -552,7 +602,7 @@ def load_nodes():
 
 def _retarget_eye_drivers(eye, body):
     """Les pilotes des yeux lisaient les clés du corps ; ils lisent maintenant les entrées du modificateur."""
-    names = sockets()
+    modifier = require_modifier(body)
     keys = eye.data.shape_keys
     if keys is None or keys.animation_data is None:
         return 0
@@ -573,28 +623,28 @@ def _retarget_eye_drivers(eye, body):
                 raise ValueError(f"Variable de pilote d'œil non reconnue : {path}")
             target.id_type = "OBJECT"
             target.id = body
-            target.data_path = f'modifiers["{MODIFIER_NAME}"].properties.inputs.{names[name][0]}.value'
+            target.data_path = native_path(modifier, name)
             count += 1
             if variable.name in ("amount", "local"):
                 owner = name
         if owner in AMPLITUDE_FACTORS:
-            _amplify_eye_key(fcurve, keys, owner, body, names)
+            _amplify_eye_key(fcurve, keys, owner, body, modifier)
     return count
 
 
-def _amplify_eye_key(fcurve, keys, control, body, names):
+def _amplify_eye_key(fcurve, keys, control, body, modifier):
     """Le crâne est amplifié par le groupe de nœuds (lot 4) : l'œil reçoit le même facteur d'âge, sinon il ne suit plus son orbite."""
     factors = AMPLITUDE_FACTORS[control]
     driver = fcurve.driver
-    age_path = f".{names['age'][0]}.value"
-    age_name = next((v.name for v in driver.variables if v.targets[0].data_path.endswith(age_path)), None)
+    age_path = native_path(modifier, "age")
+    age_name = next((v.name for v in driver.variables if v.targets[0].data_path == age_path), None)
     if age_name is None:
         variable = driver.variables.new()
         variable.name = age_name = "hl_age"
         variable.type = "SINGLE_PROP"
         variable.targets[0].id_type = "OBJECT"
         variable.targets[0].id = body
-        variable.targets[0].data_path = f'modifiers["{MODIFIER_NAME}"].properties.inputs{age_path}'
+        variable.targets[0].data_path = age_path
     factor = "+".join(f"{value}*max(0,1-abs({age_name}-{stage}))" for stage, value in enumerate(factors))
     driver.expression = f"({driver.expression})*({factor})"
     key = keys.key_blocks[fcurve.data_path.split('"')[1]]
@@ -625,15 +675,28 @@ def _rollback(before):
                 pass
 
 
+_CHECKED_ASSETS = {}
+
+
 def _preflight():
-    """Vérifie les ressources AVANT de toucher à `bpy.data` : fichiers présents et blocs attendus listés dedans."""
-    for path, kind, names in ((NODES_PATH, "node_groups", [GROUP_NAME]), (NODES_PATH, "meshes", [MESH_NAME]), (EYES_PATH, "objects", list(_EYE_OBJECTS))):
-        if not Path(path).is_file():
+    """Vérifie les blocs attendus à la première lecture et après modification de l'asset."""
+    resources = {
+        NODES_PATH: {"node_groups": [GROUP_NAME], "meshes": [MESH_NAME]},
+        EYES_PATH: {"objects": _EYE_OBJECTS},
+    }
+    for path, expected in resources.items():
+        path = Path(path)
+        if not path.is_file():
             raise OSError(f"Ressource manquante : {path}")
+        stat = path.stat()
+        stamp = stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+        if _CHECKED_ASSETS.get(path) == stamp:
+            continue
         with bpy.data.libraries.load(str(path), link=False) as (source, _):
-            missing = [n for n in names if n not in getattr(source, kind)]
+            missing = [name for kind, names in expected.items() for name in names if name not in getattr(source, kind)]
         if missing:
-            raise KeyError(f"{Path(path).name} ne contient pas {missing}")
+            raise KeyError(f"{path.name} ne contient pas {missing}")
+        _CHECKED_ASSETS[path] = stamp
     sockets()
 
 
@@ -862,7 +925,11 @@ class HUMANLOOM_OT_facade_animation_to_native(bpy.types.Operator):
         return is_native(context.object) and context.object.animation_data is not None
 
     def execute(self, context):
-        report = bake_facade_animation(context.object)
+        try:
+            report = bake_facade_animation(context.object)
+        except HumanStateError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
         if report["conflits"]:
             self.report({"WARNING"}, f"{report['converted']} courbes converties ; conflit (courbe native existante) : {', '.join(report['conflits'][:3])}")
         else:

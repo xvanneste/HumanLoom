@@ -92,7 +92,8 @@ def validate(payload):
 
 
 def capture(body):
-    facial = {name: human.get_value(body, name) for name in FACE_KEYS} if human.is_native(body) else None
+    native = human.is_native(body)
+    facial = {name: human.get_value(body, name) for name in FACE_KEYS} if native else None
     payload = {
         "format": FORMAT,
         "version": VERSION,
@@ -100,7 +101,8 @@ def capture(body):
         "morphology": human.get_value(body, "sex"),
         "age_stage": human.get_value(body, "age", 2.0),
         "controls": {
-            identifier: human.get_value(body, identifier) for identifier, _ in CONTROLS
+            identifier: human.get_value(body, identifier) if native else human.get_value(body, identifier, 0.0)
+            for identifier, _ in CONTROLS
         },
         "scale": list(body.scale),
         "measurement_reference": {

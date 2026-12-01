@@ -36,6 +36,8 @@ subprocess.run(common + ["--command", "extension", "install-file", "-r", "user_d
 probe = work / "probe.py"
 probe.write_text('''
 import bpy
+import importlib
+from pathlib import Path
 assert hasattr(bpy.types.Object, "humanloom"), "façade absente : l'enregistrement a échoué"
 assert bpy.ops.humanloom.create() == {"FINISHED"}
 body = bpy.context.object
@@ -45,7 +47,11 @@ body.humanloom.age = 3.0
 bpy.context.view_layer.update()
 mesh = body.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
 assert len(mesh.vertices) >= 10582  # la surface lissée (Subsurf) s'ajoute à la cage de 10 582 sommets
-print("INSTALL_OK", len(mesh.vertices))
+index = importlib.import_module("bl_ext.user_default.human_modeling.animation.index")
+cache = index.default_cache_dir()
+assert cache == Path(bpy.utils.extension_path_user("bl_ext.user_default.human_modeling", path="animation"))
+assert cache.is_dir()
+print("INSTALL_OK", len(mesh.vertices), cache)
 ''', encoding="utf-8")
 # Sans --factory-startup : les préférences isolées (extension activée par install-file) sont lues comme au démarrage réel.
 run = subprocess.run([BLENDER, "--background", "--offline-mode", "--python-exit-code", "1", "--python", str(probe)], env=env, capture_output=True, text=True, timeout=600)

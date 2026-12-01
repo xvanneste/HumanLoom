@@ -225,17 +225,20 @@ def bone_names():
 
 def cage_points(body):
     """Positions de la cage morphée (modificateur `HL Human` seul) dans le repère du corps. Les autres modificateurs sont désactivés le temps du calcul."""
+    driver = human.require_modifier(body)
     saved = [(m, m.show_viewport) for m in body.modifiers]
     try:
         for modifier in body.modifiers:
-            modifier.show_viewport = modifier.name == human.MODIFIER_NAME
+            modifier.show_viewport = modifier == driver
         human.touch(body)
         bpy.context.view_layer.update()
         evaluated = body.evaluated_get(bpy.context.evaluated_depsgraph_get())
         mesh = evaluated.to_mesh()
-        buffer = np.empty(len(mesh.vertices) * 3, np.float32)
-        mesh.vertices.foreach_get("co", buffer)
-        evaluated.to_mesh_clear()
+        try:
+            buffer = np.empty(len(mesh.vertices) * 3, np.float32)
+            mesh.vertices.foreach_get("co", buffer)
+        finally:
+            evaluated.to_mesh_clear()
     finally:
         for modifier, state in saved:
             modifier.show_viewport = state
@@ -272,6 +275,10 @@ def status(body):
     """(statut, liste de problèmes). Non installé ; Installé ; Obsolète (empreinte différente) ; À configurer (rig incomplet, double, corps non natif…)."""
     if not human.is_native(body):
         return NEEDS_CONFIGURATION, ["Le corps n'est pas un humain natif (schéma 10)."]
+    try:
+        human_modifier = human.require_modifier(body)
+    except human.HumanStateError as error:
+        return NEEDS_CONFIGURATION, [str(error)]
     rigs = rigs_of(body)
     if not rigs:
         return NOT_INSTALLED, []
@@ -289,14 +296,18 @@ def status(body):
     modifier = body.modifiers.get(MODIFIER_NAME)
     if modifier is None or modifier.type != "ARMATURE" or modifier.object != rig:
         problems.append("Le modificateur « HL Rig » est absent ou ne vise pas ce rig.")
-    elif list(body.modifiers).index(modifier) != list(body.modifiers).index(body.modifiers[human.MODIFIER_NAME]) + 1:
+    elif list(body.modifiers).index(modifier) != list(body.modifiers).index(human_modifier) + 1:
         problems.append("Le modificateur « HL Rig » n'est pas juste après « HL Human ».")
     if rig.get(MARKER) != VERSION:
         problems.append("Version du rig différente de celle de l'extension : « Mettre à jour le squelette » migre les poids vers les poids symétrisés (sauvegardés avant ; les poids peints à la main seraient remplacés).")
     if problems:
         return NEEDS_CONFIGURATION, problems
     stored = rig.get(MORPH_FINGERPRINT)  # rigs récents : la morphologie seule compte ; anciens rigs : empreinte complète (comportement d'origine)
-    if (stored != morph_fingerprint(body)) if stored is not None else (rig.get(FINGERPRINT) != fingerprint(body)):
+    try:
+        stale = stored != morph_fingerprint(body) if stored is not None else rig.get(FINGERPRINT) != fingerprint(body)
+    except human.HumanStateError as error:
+        return NEEDS_CONFIGURATION, [str(error)]
+    if stale:
         return OUTDATED, ["Les réglages de morphologie ont changé depuis la pose des os."]
     return INSTALLED, []
 
@@ -459,11 +470,14 @@ def recompute_weights(body, table):
 
 def install(body, method=STORED, weights=True, correctives=True):
     """Crée l'armature enfant du corps, les groupes de poids et le modificateur. Lève ValueError si le corps n'est pas natif ou si un rig existe déjà. `method` : poids stockés (défaut) ou recalculés. `correctives=False` : sans formes correctives de flexion (foule : le maillage de base est partagé)."""
-    state, problems = status(body)
-    if state == NEEDS_CONFIGURATION and not rigs_of(body):
-        raise ValueError(problems[0])
+    if not human.is_native(body):
+        raise ValueError("Le corps n'est pas un humain natif (schéma 10).")
     if rigs_of(body):
         raise ValueError("Un rig est déjà installé sur ce corps (mettez-le à jour ou retirez-le).")
+    human_modifier = human.require_modifier(body)
+    path = mouth_driver_path(body)
+    if path is not None:
+        human.validate_native_paths(body, [path])
     data = load_anchors()
     points = cage_points(body)
     table = bone_table(real_eye_joints(body, joints(points, data)))
@@ -499,7 +513,7 @@ def install(body, method=STORED, weights=True, correctives=True):
         dqs.object = armature
         dqs.use_deform_preserve_volume = True
         dqs.vertex_group = GROUP_DQS
-        body_index = list(body.modifiers).index(body.modifiers[human.MODIFIER_NAME])
+        body_index = list(body.modifiers).index(human_modifier)
         body.modifiers.move(len(body.modifiers) - 2, body_index + 1)
         body.modifiers.move(len(body.modifiers) - 1, body_index + 2)
         if correctives:
@@ -606,7 +620,10 @@ def _driven(body, command):
     """Vrai si la commande de visage `command` est pilotée par un driver (mâchoire, suivi des paupières)."""
     if not human.is_native(body) or command not in human.sockets() or body.animation_data is None:
         return False
-    path = f'modifiers["{human.MODIFIER_NAME}"].properties.inputs.{human.sockets()[command][0]}.value'
+    modifier = human.modifier_of(body)
+    if modifier is None:
+        return False
+    path = human.native_path(modifier, command)
     return any(f.data_path == path for f in body.animation_data.drivers)
 
 
@@ -614,7 +631,8 @@ def mouth_driver_path(body):
     """Chemin de la propriété du modificateur `HL Human` qui porte `mouth_open`, ou None si le groupe n'a pas cette entrée."""
     if not human.is_native(body) or "mouth_open" not in human.sockets():
         return None
-    return f'modifiers["{human.MODIFIER_NAME}"].properties.inputs.{human.sockets()["mouth_open"][0]}.value'
+    modifier = human.modifier_of(body)
+    return human.native_path(modifier, "mouth_open") if modifier is not None else None
 
 
 def attach_mouth_driver(body, armature):
@@ -622,6 +640,7 @@ def attach_mouth_driver(body, armature):
     path = mouth_driver_path(body)
     if path is None:
         return False
+    human.validate_native_paths(body, [path])
     body.driver_remove(path)
     fcurve = body.driver_add(path)
     driver = fcurve.driver
@@ -761,7 +780,10 @@ LID_FOLLOW = {"down_closure": 0.30, "up_opening": 0.30}  # PROVISOIRE, non véri
 def _lid_paths(body):
     if not human.is_native(body):
         return {}
-    return {name: f'modifiers["{human.MODIFIER_NAME}"].properties.inputs.{human.sockets()[name][0]}.value' for name in ("blink_L", "blink_R", "eye_wide") if name in human.sockets()}
+    modifier = human.modifier_of(body)
+    if modifier is None:
+        return {}
+    return {name: human.native_path(modifier, name) for name in ("blink_L", "blink_R", "eye_wide") if name in human.sockets()}
 
 
 def lid_follow_enabled(body):
@@ -776,6 +798,7 @@ def attach_lid_follow(body):
     paths = _lid_paths(body)
     if not rigs or "eye.L" not in rigs[0].pose.bones or len(paths) < 3:
         return False
+    human.validate_native_paths(body, paths.values())
     sign_pitch = _gaze_axes(rigs[0])[1]
     limit = math.radians(GAZE_LIMITS["vertical_deg"])
     for name, path in paths.items():
@@ -926,6 +949,7 @@ def update(body, dental=False):
     rigs = rigs_of(body)
     if len(rigs) != 1:
         raise ValueError("Aucun rig (ou plusieurs) : rien à mettre à jour.")
+    human.require_modifier(body)
     armature = rigs[0]
     migrate_weights(body)
     points = cage_points(body)

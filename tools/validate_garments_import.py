@@ -225,5 +225,30 @@ check("I7_tenue_avec_piece_importee", outfit_error is None and len(imported) >= 
 
 if OUT:
     Path(OUT).write_text(json.dumps(results, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
+# A01/N03 : un refus d'ajustement garde les clés, les pilotes et les poids.
+first = imported_after[0]
+if first.data.shape_keys is None:
+    first.shape_key_add(name="Basis")
+clearance = first.shape_key_add(name="HLG coude_L 30")
+driver_path = clearance.path_from_id("value")
+first.data.shape_keys.driver_add(driver_path).driver.expression = "0.5"
+weights = tuple(group.name for group in first.vertex_groups)
+try:
+    garments.update_garment(first)
+except ValueError as error:
+    refuses_safely = "réimportez" in str(error)
+else:
+    refuses_safely = False
+check("A01_vetement_importe_preserve", refuses_safely and first.data.shape_keys.key_blocks.get(clearance.name) == clearance
+      and first.data.shape_keys.animation_data.drivers.find(driver_path) is not None
+      and tuple(group.name for group in first.vertex_groups) == weights, {})
+second, _report = garments.import_garment(body, path_ok, "pose")[0]
+check("B05_identifiants_des_imports_distincts", first[garments.MARKER] != second[garments.MARKER], {})
+# Simule l'identifiant partagé de deux vêtements dans un fichier de l'ancienne version.
+second[garments.MARKER] = first[garments.MARKER]
+second_name = second.name
+bpy.context.view_layer.objects.active = body
+check("B05_retrait_cible_avec_ancien_identifiant", bpy.ops.humanloom.garment_remove(imported_object=second_name) == {"FINISHED"}
+      and bpy.data.objects.get(second_name) is None and first in garments.garments_of(body), {})
 print("RESULT", "FAIL " + ", ".join(failures) if failures else "PASS")
 sys.exit(1 if failures else 0)

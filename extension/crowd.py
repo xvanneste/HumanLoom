@@ -1350,7 +1350,7 @@ def apply_lod(body, level):
         for part in dental.parts_of(body):
             part.hide_viewport = part.hide_render = True
     if level >= 2 and current < 2:
-        node = body.modifiers.get(human.MODIFIER_NAME)
+        node = human.modifier_of(body)
         armature_states = [(m, m.show_viewport) for m in body.modifiers if m.type == "ARMATURE"]
         saved = [(m, m.show_viewport) for m in body.modifiers]
         for m in body.modifiers:

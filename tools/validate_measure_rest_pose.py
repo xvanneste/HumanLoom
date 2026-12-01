@@ -51,6 +51,11 @@ check("M2_pose_et_modificateurs_intacts", all(state for _n, state in armature_mo
 result = bpy.ops.human_modeling.set_height(height=1.8)
 for_check = measurements.measure(body, bpy.context)["height_m"]
 check("M3_calibrage_de_stature_sur_corps_pose", result == {"FINISHED"} and abs(for_check - 1.8) < 0.002, {"operateur": list(result), "stature_au_repos_apres_m": round(for_check, 4)})
+measured = bpy.ops.human_modeling.measure_rest()
+measurement_key, measurement = addon._last_measurement
+check("B14_mesure_explicite_dans_le_panneau", measured == {"FINISHED"}
+      and measurement_key == addon._measurement_key(body, bpy.context)
+      and abs(measurement["height_m"] - for_check) < 1e-6)
 
 if OUT:
     Path(OUT).write_text(json.dumps(results, indent=1, ensure_ascii=False, default=str), encoding="utf-8")

@@ -1,4 +1,4 @@
-# FEATURE_STATUS — état des fonctionnalités de HumanLoom 1.0.0-beta.2
+# FEATURE_STATUS — état des fonctionnalités de HumanLoom 1.0.0-rc.1
 
 Candidat à tester (Blender 5.2 uniquement). Cette page remplace l'ancien état de la branche `codex/groom` (périmé : il annonçait le rig absent). Légende : **Validé** = exécuté par un test du banc (`python tools/run_tests.py`) sur un corps natif créé par l'opérateur ; **Partiel** = validé avec une limite écrite ; **Expérimental** = fourni mais NON qualifié, hors périmètre garanti ; **Non testé**. Un test vert ne vaut pas calibration clinique ni jugement visuel : les formes, le groom et le tissu restent à valider à l'œil.
 
@@ -20,4 +20,4 @@ Candidat à tester (Blender 5.2 uniquement). Cette page remplace l'ancien état 
 | Undo/Redo interactif (création, squelette, vêtement, duplication) | **Validé** en vraie fenêtre | `validate_undo_gui` : un Ctrl+Z revient exactement à l'état d'avant, Ctrl+Maj+Z le rétablit ; les autres opérations ne sont pas exercées |
 | Autres systèmes que Windows, reconstruction des assets depuis des entrées vierges | **Non testé** | voir `docs/construction-des-assets.md` |
 
-Détail, limites mesurées et historique : `NOTES_DE_VERSION_1.0.0-beta.md`, `AUDIT_PREPARATION.md`.
+Voir les notes de la version candidate et l’historique des limites mesurées dans `NOTES_DE_VERSION_1.0.0-rc.1.md`, `NOTES_DE_VERSION_1.0.0-beta.md` et `AUDIT_PREPARATION.md`.

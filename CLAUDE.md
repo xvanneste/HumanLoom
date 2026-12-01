@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Reprise d'une session (lire d'abord)
 
-Branche de travail : `beta` (version 1.0.0-beta.2 ; `codex/natif` est l'ancienne branche, conservée telle quelle) ; aucun commit sans accord (D-17). Synthèse de la version et de ses limites : `AUDIT_FINAL_BETA2.md`. `SUIVI_REPRISE.md` est le document de reprise : décisions, registre des tests techniques avec verdicts et preuves (ne pas refaire un test déjà fait), questions closes, pièges d'environnement, prochaines étapes. Les rapports de l'audit (`ETAT_DES_LIEUX.md`, `ISSUES.md`, `DESIGN_NATIF.md`, `IDEES.md`) et les scripts de mesure (`tools/audit/`) en dépendent. Ne jamais toucher à la session Blender de l'utilisateur ni aux autres versions de Blender installées.
+Branche de travail : `beta` (version 1.0.0-rc.1 ; `codex/natif` est l'ancienne branche, conservée telle quelle) ; aucun commit sans accord (D-17). Notes de la version candidate dans `NOTES_DE_VERSION_1.0.0-rc.1.md`. Synthèse historique de la bêta.2 dans `AUDIT_FINAL_BETA2.md`. `SUIVI_REPRISE.md` est le document de reprise : décisions, registre des tests techniques avec verdicts et preuves (ne pas refaire un test déjà fait), questions closes, pièges d'environnement, prochaines étapes. Les rapports de l'audit (`ETAT_DES_LIEUX.md`, `ISSUES.md`, `DESIGN_NATIF.md`, `IDEES.md`) et les scripts de mesure (`tools/audit/`) en dépendent. Ne jamais toucher à la session Blender de l'utilisateur ni aux autres versions de Blender installées.
 
 ## Project
 

@@ -205,8 +205,9 @@ def _evaluate(body):
     from .. import human
     from . import skeleton
     saved = [(m, m.show_viewport) for m in body.modifiers]
+    human_modifier = human.require_modifier(body)
     for m in body.modifiers:
-        m.show_viewport = m.name in (human.MODIFIER_NAME, skeleton.MODIFIER_NAME, skeleton.DQS_MODIFIER)
+        m.show_viewport = m == human_modifier or m.name in (skeleton.MODIFIER_NAME, skeleton.DQS_MODIFIER)
     human.touch(body)
     bpy.context.view_layer.update()
     evaluated = body.evaluated_get(bpy.context.evaluated_depsgraph_get())
@@ -366,6 +367,7 @@ def rebuild_steps(body, armature):
 
 def status(body):
     """« absent » (aucun correctif), « generique » (données livrées pour le corps par défaut), « a_jour » (recalculés pour cette morphologie) ou « obsolete » (recalculés pour une autre)."""
+    from .. import human
     from . import skeleton
     rigs = skeleton.rigs_of(body)
     if not rigs or not installed(body):
@@ -373,7 +375,10 @@ def status(body):
     source = str(rigs[0].get(SOURCE_PROP, "generique"))
     if source == "generique":
         return "generique"
-    return "a_jour" if source == skeleton.fingerprint(body) else "obsolete"
+    try:
+        return "a_jour" if source == skeleton.fingerprint(body) else "obsolete"
+    except human.HumanStateError:
+        return "obsolete"
 
 
 # --- vêtements (sous-maillages du corps) ------------------------------------------------------------------------------------------------------------------------

@@ -447,6 +447,7 @@ def _gltf_plan(path, code=None):
         raise ValueError("Document glTF 2.0 attendu")
 
     dependencies = {}
+    source_dir = path.parent.resolve()
     for field in ("buffers", "images"):
         records = document.get(field, [])
         if not isinstance(records, list) or any(not isinstance(item, dict) for item in records):
@@ -459,12 +460,14 @@ def _gltf_plan(path, code=None):
                 raise ValueError("URI glTF invalide")
             if uri.startswith("data:") and ";base64," in uri:
                 continue
-            # Blender normalise après décodage, y compris son repli pour un
-            # préfixe data: sans ;base64,. Les images packées utilisent ce même chargeur.
-            relative = os.path.normpath(unquote(uri.replace("\\", "/")))
-            resource = Path(os.path.join(path.parent, relative))
-            if resource.drive.startswith(("\\\\", "//")):
-                raise ValueError("Ressource glTF distante non qualifiée")
+            # Décode avant les contrôles et résout aussi les liens symboliques.
+            decoded = unquote(uri).replace("\\", "/")
+            relative = Path(decoded)
+            if relative.anchor or ":" in decoded or any(os.path.isreserved(part) for part in relative.parts):
+                raise ValueError("Une ressource glTF doit utiliser un chemin local relatif.")
+            resource = (source_dir / relative).resolve()
+            if resource == source_dir or not resource.is_relative_to(source_dir):
+                raise ValueError("Une ressource glTF se trouve hors du dossier de la source.")
             dependencies.setdefault(resource, []).append(item)
 
     required = document.get("extensionsRequired") or []

@@ -1073,6 +1073,35 @@ class HUMANMODELING_OT_mirror_landmarks(bpy.types.Operator):
         return {"FINISHED"}
 
 
+_last_measurement = None
+
+
+def _measurement_key(body, context):
+    return body.session_uid, context.scene.session_uid, context.scene.unit_settings.scale_length
+
+
+class HUMANMODELING_OT_measure_rest(bpy.types.Operator):
+    bl_idname = "human_modeling.measure_rest"
+    bl_label = "Mesurer au repos"
+    bl_description = "Mesure la stature et les dimensions du corps dans sa pose de repos"
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode == "OBJECT" and active_body(context) is not None
+
+    def execute(self, context):
+        global _last_measurement
+        body = active_body(context)
+        try:
+            data = measurements.measure(body, context)
+        except (OSError, ValueError, RuntimeError) as error:
+            _last_measurement = None
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        _last_measurement = _measurement_key(body, context), data
+        return {"FINISHED"}
+
+
 class HUMANMODELING_PT_measurements(bpy.types.Panel):
     bl_label = "Mesures et référence"
     bl_space_type = "VIEW_3D"
@@ -1093,31 +1122,36 @@ class HUMANMODELING_PT_measurements(bpy.types.Panel):
         if context.mode != "OBJECT":
             layout.label(text="Passez en mode Objet pour mesurer.")
             return
-        try:
-            data = measurements.measure(body, context)
-            expected = measurements.target(body)
-        except (OSError, ValueError) as error:
-            layout.label(text=str(error), icon="ERROR")
-            return
-        layout.label(text=f"Stature mesurée · {data['height_m'] * 100:.1f} cm")
-        layout.label(text=f"Largeur hors tout · {data['width_m'] * 100:.1f} cm")
-        segments = data.get("segments")
-        if segments:
-            layout.label(text=f"Sol → repère · {segments['below_landmark_m'] * 100:.1f} cm")
-            layout.label(text=f"Repère → sommet · {segments['above_landmark_m'] * 100:.1f} cm")
-            layout.label(text="Repère bassin placé manuellement")
-        else:
-            layout.label(text="Repère bassin à placer en mode Édition")
+        layout.operator(HUMANMODELING_OT_measure_rest.bl_idname, icon="FILE_REFRESH")
+        data = _last_measurement[1] if _last_measurement and _last_measurement[0] == _measurement_key(body, context) else None
+        if data is not None:
+            box = layout.box()
+            box.label(text="Dernière mesure")
+            box.label(text=f"Stature mesurée · {data['height_m'] * 100:.1f} cm")
+            box.label(text=f"Largeur hors tout · {data['width_m'] * 100:.1f} cm")
+            segments = data.get("segments")
+            if segments:
+                box.label(text=f"Sol → repère · {segments['below_landmark_m'] * 100:.1f} cm")
+                box.label(text=f"Repère → sommet · {segments['above_landmark_m'] * 100:.1f} cm")
+                box.label(text="Repère bassin placé manuellement")
+            else:
+                box.label(text="Repère bassin à placer en mode Édition")
         layout.separator()
         layout.label(text="NCHS · États-Unis · 2021–2023")
         layout.prop(body, "hm_reference_group", text="Groupe d’âge")
         layout.prop(body, "hm_reference_sex", text="Sexe de référence")
         layout.prop(body, "hm_reference_percentile", text="Percentile")
+        try:
+            expected = measurements.target(body)
+        except (OSError, ValueError) as error:
+            layout.label(text=str(error), icon="ERROR")
+            return
         if expected is None:
             layout.label(text="Percentile non publié pour ce groupe")
         else:
             layout.label(text=f"Stature de référence · {expected:.1f} cm")
-            layout.label(text=f"Écart · {data['height_m'] * 100 - expected:+.1f} cm")
+            if data is not None:
+                layout.label(text=f"Écart de la dernière mesure · {data['height_m'] * 100 - expected:+.1f} cm")
             layout.operator(HUMANMODELING_OT_reference_height.bl_idname)
         layout.operator(HUMANMODELING_OT_measurement_report.bl_idname)
 
@@ -1243,6 +1277,7 @@ CLASSES = (
     HUMANMODELING_OT_randomize,
     HUMANMODELING_OT_reference_height,
     HUMANMODELING_OT_measurement_report,
+    HUMANMODELING_OT_measure_rest,
     HUMANMODELING_OT_mark_pelvis,
     HUMANMODELING_OT_mark_anatomy,
     HUMANMODELING_OT_fit_measurement,
@@ -1309,6 +1344,8 @@ def register():
 
 
 def unregister():
+    global _last_measurement
+    _last_measurement = None
     cloth_ui.unregister()
     accessories_ui.unregister()
     garments_ui.unregister()

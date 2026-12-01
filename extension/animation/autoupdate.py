@@ -1,8 +1,8 @@
-﻿"""Mise à jour AUTOMATIQUE du squelette, des dents, de la gencive, de la langue et des yeux après un changement de morphologie (sexe, âge, contrôles du corps et du visage).
+"""Mise à jour AUTOMATIQUE du squelette, des dents, de la gencive, de la langue et des yeux après un changement de morphologie (sexe, âge, contrôles du corps et du visage).
 
 Avant : dents et langue gardaient l'ancienne forme et sortaient de la bouche tant que l'utilisateur ne cliquait pas « Mettre à jour le squelette ». Maintenant :
-- un gestionnaire `depsgraph_update_post` (très léger) compare l'EMPREINTE DE MORPHOLOGIE (`skeleton.morph_fingerprint` : sexe, âge, contrôles ; SANS les commandes d'expression) des corps natifs qui ont un rig ;
-- si elle diffère de celle mémorisée sur le rig et sur les pièces dentaires, le corps est mis en attente ; un minuteur attend que les réglages soient stables (`DEBOUNCE`, pour ne pas régénérer à chaque cran d'un curseur)
+- le gestionnaire `depsgraph_update_post` signale les corps modifiés au minuteur ; celui-ci compare l'empreinte de morphologie (sexe, âge et contrôles hors expressions) au plus une fois par intervalle ;
+- si elle diffère de celle mémorisée sur le rig et sur les pièces dentaires, le minuteur attend que les réglages soient stables (`DEBOUNCE`, pour ne pas régénérer à chaque cran d'un curseur)
   puis appelle `skeleton.update(body, dental=True)` (repose des os d'après la règle, poids et actions conservés, regard et paupières, dents, gencives, langue) ;
 - une expression (sourire, bouche ouverte, clignement) ne déclenche RIEN : elle n'entre pas dans l'empreinte de morphologie ;
 - on ne met rien à jour pendant la lecture d'une animation, en mode édition ou si le rig est d'une version différente (la migration des poids reste explicite) ;
@@ -31,14 +31,15 @@ def enabled(body):
     return bool(getattr(body, "hl_rig_autoupdate", True))
 
 
-def is_stale(body, adopt=False):
+def is_stale(body, adopt=False, *, current=None):
     """Vrai si les os ou les pièces dentaires ne correspondent plus à la morphologie actuelle. Ne fait aucune mise à jour ; `adopt=True` mémorise l'empreinte de morphologie d'un ancien rig à jour (écriture : jamais dans un gestionnaire de graphe de dépendances)."""
     rigs = skeleton.rigs_of(body)
     if len(rigs) != 1:
         return False
     rig = rigs[0]
     parts = dental.parts_of(body)
-    current = skeleton.morph_fingerprint(body)
+    if current is None:
+        current = skeleton.morph_fingerprint(body)
     full = None
     for holder in [rig] + parts:
         stored = holder.get(skeleton.MORPH_FINGERPRINT)
@@ -54,7 +55,10 @@ def is_stale(body, adopt=False):
 
 
 def _eligible(body):
-    return human.is_native(body) and enabled(body) and len(skeleton.rigs_of(body)) == 1 and skeleton.rigs_of(body)[0].get(skeleton.MARKER) == skeleton.VERSION
+    if not human.is_native(body) or not enabled(body):
+        return False
+    rigs = skeleton.rigs_of(body)
+    return len(rigs) == 1 and rigs[0].get(skeleton.MARKER) == skeleton.VERSION
 
 
 def refresh(body):
@@ -75,8 +79,11 @@ def refresh(body):
 
 def _timer():
     """Minuteur : régénère les corps dont les réglages sont stables depuis `DEBOUNCE`. Retourne l'intervalle suivant, ou None quand plus rien n'attend."""
-    if bpy.context.mode != "OBJECT":
-        return INTERVAL  # pas de régénération pendant l'édition
+    if not _pending:
+        return None
+    screen = bpy.context.screen
+    if bpy.context.mode != "OBJECT" or (screen is not None and screen.is_animation_playing):
+        return INTERVAL
     now = _now()
     for name in list(_pending):
         body = bpy.data.objects.get(name)
@@ -84,16 +91,23 @@ def _timer():
             del _pending[name]
             continue
         seen, since = _pending[name]
-        current = skeleton.morph_fingerprint(body)
-        if current != seen:
-            _pending[name] = [current, now]  # encore en mouvement
-            continue
-        if now - since < DEBOUNCE:
-            continue
-        del _pending[name]
         try:
+            current = skeleton.morph_fingerprint(body)
+            if not is_stale(body, current=current):
+                del _pending[name]
+                continue
+            if seen is not None and current != seen:
+                _pending[name] = [current, now]  # encore en mouvement
+                continue
+            _pending[name][0] = current
+            if now - since < DEBOUNCE:
+                continue
+            del _pending[name]
             refresh(body)
-        except Exception as error:  # ne jamais boucler : l'erreur est mémorisée, l'utilisateur garde le bouton manuel
+        except human.HumanStateError:  # groupe ancien ou incompatible : voir la mise à niveau du corps
+            _pending.pop(name, None)
+        except Exception as error:  # ne jamais boucler : l'utilisateur garde le bouton manuel
+            _pending.pop(name, None)
             body[ERROR_KEY] = str(error)[:200]
             print("HumanLoom : mise à jour automatique impossible pour", name, ":", error)
     return INTERVAL if _pending else None
@@ -115,18 +129,19 @@ def process_pending(wait=False):
     return not _pending
 
 
-def _queue(obj):
-    """Met le corps en attente de régénération s'il est obsolète (aucune écriture de données : appelable depuis un gestionnaire)."""
-    if obj.name in _pending or obj.type != "MESH" or not obj.children or not human.is_native(obj):
+def _queue(obj, *, stale_only=False):
+    """Confie le contrôle au minuteur. Le balayage explicite compte seulement les corps obsolètes."""
+    if obj.name in _pending or not _eligible(obj):
         return False
-    try:
-        if not _eligible(obj):
+    current = None
+    if stale_only:
+        try:
+            current = skeleton.morph_fingerprint(obj)
+            if not is_stale(obj, current=current):
+                return False
+        except human.HumanStateError:
             return False
-        if not is_stale(obj):
-            return False
-    except human.HumanStateError:  # groupe ancien (entrées manquantes) : voir `human.upgrade_node_group`
-        return False
-    _pending[obj.name] = [skeleton.morph_fingerprint(obj), _now()]
+    _pending[obj.name] = [current, _now()]
     if not bpy.app.timers.is_registered(_timer):
         bpy.app.timers.register(_timer, first_interval=INTERVAL)
     return True
@@ -134,7 +149,7 @@ def _queue(obj):
 
 def scan_all():
     """Met en attente tous les corps obsolètes de la session (fichier enregistré avant la mise à jour : dents et langue de l'ancienne morphologie). Retourne leur nombre."""
-    return sum(1 for obj in bpy.data.objects if _queue(obj))
+    return sum(1 for obj in bpy.data.objects if _queue(obj, stale_only=True))
 
 
 def _scan_timer():
@@ -151,6 +166,8 @@ def _scan_timer():
 def _on_toggle(self, _context):
     if self.hl_rig_autoupdate:
         _queue(self)
+    else:
+        _pending.pop(self.name, None)
 
 
 @bpy.app.handlers.persistent
